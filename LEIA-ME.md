@@ -40,7 +40,7 @@ Depois, no Supabase, em **Authentication → URL Configuration**, coloque o ende
 - **Perfil**: clique no seu nome (canto de baixo) ou na engrenagem. No cartão dá pra trocar foto, apelido e cor, ou sair da conta.
 
 ## Efeitos de voz
-No card de perfil (clique no seu avatar), em **Efeito de voz**: Normal, Robô, Esquilo, Monstro, Rádio e Eco.
+No card de perfil (clique no seu avatar), em **Efeito de voz**: Normal, Esquilo, Monstro e Rádio.
 O efeito é aplicado no seu PC antes de a voz ir pra call, então todo mundo ouve. **Testar** toca a sua própria
 voz no fone por 30 s. O tom (Esquilo/Monstro) é feito pelo `efeitos-voz.js` (AudioWorklet).
 

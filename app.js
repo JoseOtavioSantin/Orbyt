@@ -1976,6 +1976,7 @@ let ctxRuido = null;        // AudioContext a 48 kHz (o RNNoise exige essa taxa)
 let rnnoisePronto = null;   // Promise com o binário wasm carregado
 
 let efeitoVoz = guardado.ler('efeitoVoz', 'normal');
+if (!['normal', 'esquilo', 'monstro', 'radio'].includes(efeitoVoz)) efeitoVoz = 'normal'; // Robô e Eco saíram
 let efeitosPronto = null;   // Promise do worklet de tom (efeitos-voz.js)
 
 // Um AudioContext só pro microfone, a 48 kHz (o RNNoise exige essa taxa)
@@ -2020,36 +2021,12 @@ async function montarEfeito(ctx, entrada, efeito, extras) {
     const corpo = filtro('lowshelf', 220); corpo.gain.value = 6;
     return entrada.connect(t).connect(corpo).connect(filtro('lowpass', 3800)).connect(g(1.25));
   }
-  if (efeito === 'robo') {
-    // modulação em anel (o "metal") + pente de atraso curto (ressonância de lata)
-    const anel = g(0);
-    const osc = ctx.createOscillator();
-    osc.type = 'sine'; osc.frequency.value = 50;
-    osc.connect(anel.gain); osc.start();
-    extras.push(osc);
-    const atraso = ctx.createDelay(0.05); atraso.delayTime.value = 0.007;
-    const volta = g(0.45);
-    const mix = g(1.6);
-    entrada.connect(anel);
-    anel.connect(mix);
-    anel.connect(atraso); atraso.connect(volta); volta.connect(atraso); atraso.connect(mix);
-    return mix;
-  }
   if (efeito === 'radio') {
     const curva = new Float32Array(1024);
     for (let i = 0; i < curva.length; i++) { const x = i / 512 - 1; curva[i] = Math.tanh(4 * x) / Math.tanh(4); }
     const dist = ctx.createWaveShaper(); dist.curve = curva; dist.oversample = '2x';
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -30; comp.ratio.value = 8;
     return entrada.connect(filtro('highpass', 500, 1)).connect(filtro('lowpass', 2700, 1)).connect(g(2.2)).connect(dist).connect(comp).connect(g(0.9));
-  }
-  if (efeito === 'eco') {
-    const mix = g(1);
-    const atraso = ctx.createDelay(1); atraso.delayTime.value = 0.26;
-    const volta = g(0.4);
-    const abafa = filtro('lowpass', 2800);
-    entrada.connect(mix);
-    entrada.connect(atraso); atraso.connect(abafa); abafa.connect(volta); volta.connect(atraso); abafa.connect(g(0.55)).connect(mix);
-    return mix;
   }
   return entrada;
 }
@@ -2147,7 +2124,7 @@ async function mudarRuido(modo) {
   toast(modo === 'ia' ? 'Supressão de ruído por IA ligada.' : modo === 'navegador' ? 'Supressão padrão do navegador.' : 'Supressão de ruído desligada.', 2200);
 }
 
-const NOMES_EFEITO = { normal: 'Voz normal', robo: 'Robô', esquilo: 'Esquilo', monstro: 'Monstro', radio: 'Rádio', eco: 'Eco' };
+const NOMES_EFEITO = { normal: 'Voz normal', esquilo: 'Esquilo', monstro: 'Monstro', radio: 'Rádio' };
 async function mudarEfeito(efeito) {
   efeitoVoz = efeito;
   guardado.salvar('efeitoVoz', efeito);

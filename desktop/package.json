@@ -42,7 +42,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Orbyt"
+      "shortcutName": "Orbyt",
+      "artifactName": "Orbyt-Setup.${ext}"
     }
   },
   "devDependencies": {
