@@ -520,3 +520,17 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
   .dock-btn.largo { width: 46px; padding: 0; }
   .card-part { width: 150px; }
 }
+
+/* ---------- app desktop: barra de título própria ---------- */
+.barra-titulo { display: none; }
+html.barra-propria .barra-titulo {
+  display: flex; align-items: center; gap: 8px; position: fixed; top: 0; left: 0; right: 0; height: 32px; z-index: 80;
+  padding-left: 12px; background: var(--rail); color: var(--sub); font-size: 12px; font-weight: 600; letter-spacing: .02em;
+  -webkit-app-region: drag; user-select: none;
+}
+html.barra-propria .barra-titulo img { width: 16px; height: 16px; }
+html.barra-propria body { padding-top: 32px; height: 100%; box-sizing: border-box; }
+html.barra-propria .app { height: calc(100vh - 32px); }
+html.barra-propria .login-fundo { min-height: calc(100vh - 32px); }
+@media (max-width: 1100px) { html.barra-propria .chat-lado { top: 84px; } }
+@media (max-width: 760px) { html.barra-propria .rail, html.barra-propria .painel { top: 32px; } }

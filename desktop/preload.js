@@ -2,6 +2,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('orbytDesktop', {
+  // A janela não tem a barra de título do Windows: o site desenha a dele
+  barraPropria: true,
   // O app pede pro site mostrar o seletor de tela; o site responde com a escolha
   aoEscolherTela: fn => ipcRenderer.on('orbyt:escolher-tela', (_e, fontes) => fn(fontes)),
   responderTela: escolha => ipcRenderer.send('orbyt:tela-escolhida', escolha

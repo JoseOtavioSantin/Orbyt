@@ -5,7 +5,7 @@
 // =====================================================================
 const {
   app, BrowserWindow, session, desktopCapturer, ipcMain, shell,
-  Tray, Menu, globalShortcut, nativeImage,
+  Tray, Menu, globalShortcut, nativeImage, nativeTheme,
 } = require('electron');
 const path = require('node:path');
 
@@ -50,6 +50,9 @@ function criarJanela() {
     width: 1280, height: 800, minWidth: 940, minHeight: 560,
     title: 'Orbyt', icon: ICONE, backgroundColor: '#0b0c0f',
     show: false, autoHideMenuBar: true,
+    // Barra de título escura: o site desenha o fundo/logo e o Windows só os botões
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#0b0c0f', symbolColor: '#b3b9c5', height: 32 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -171,6 +174,7 @@ function registrarAtalhos() {
 }
 
 app.whenReady().then(async () => {
+  nativeTheme.themeSource = 'dark';
   await session.defaultSession.clearCache(); // sempre começa com a versão mais nova do site
   criarJanela();
   configurarSessao();
