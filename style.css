@@ -201,18 +201,6 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .estado-icones .off { color: var(--verm); }
 .tag-ao-vivo { background: var(--verm); color: #fff; font-size: 9px; font-weight: 800; padding: 2px 5px; border-radius: 4px; letter-spacing: .06em; }
 
-.lista-online { display: flex; flex-direction: column; gap: 1px; }
-.online-item { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; }
-.online-item:hover { background: var(--hover); }
-.online-item .avatar::after {
-  content: ''; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%;
-  background: var(--ok); border: 3px solid var(--painel);
-}
-.online-textos { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.online-textos .nome { font-size: 13px; font-weight: 500; color: var(--txt2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 5px; }
-.online-textos .nome .svg-ic { color: #f5b524; }
-.online-textos small { font-size: 11px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
-
 .painel-voz { display: flex; align-items: center; gap: 2px; padding: 10px 8px 10px 12px; border-top: 1px solid var(--linha); background: #101216; }
 .pv-info { flex: 1; min-width: 0; }
 .pv-status { display: flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 700; font-size: 13px; }

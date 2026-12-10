@@ -1473,34 +1473,6 @@ function renderCanais() {
   }
   if (!lt.children.length) lt.appendChild(elem('div', 'lista-vazia', 'Nenhum canal de texto'));
   if (!lv.children.length) lv.appendChild(elem('div', 'lista-vazia', 'Nenhum canal de voz'));
-  renderOnline();
-}
-
-function renderOnline() {
-  const box = $('listaOnline');
-  box.innerHTML = '';
-  if (!eu || !comunidade) return;
-  const lista = [[eu.id, { apelido: eu.apelido, cor: eu.cor, voz: vozId }, true],
-    ...[...membros.entries()].map(([id, m]) => [id, m, false])];
-  for (const [id, m, souEu] of lista) {
-    const it = elem('div', 'online-item');
-    const textos = elem('div', 'online-textos');
-    const nome = elem('span', 'nome', m.apelido + (souEu ? ' (você)' : ''));
-    if (id === comunidade.dono) { nome.insertAdjacentHTML('beforeend', ic('crown', 12)); nome.title = 'Dono da comunidade'; }
-    textos.appendChild(nome);
-    const cv = m.voz && canalDe(m.voz);
-    if (cv) {
-      const sm = elem('small');
-      sm.innerHTML = ic('volume2', 11);
-      sm.append(document.createTextNode(cv.nome));
-      textos.appendChild(sm);
-    }
-    const av = criarAvatar(id, m.apelido, m.cor, 30);
-    delete av.dataset.av;
-    it.append(av, textos);
-    box.appendChild(it);
-  }
-  $('nOnline').textContent = lista.length;
 }
 
 /* =====================================================================
