@@ -1118,6 +1118,7 @@ async function entrarNaVoz(id) {
   if (vozId) sairDaVoz({ navegar: false, publicar: false });
   const cv = canalDe(id);
   vozId = id;
+  vozDesde = Date.now();
   vozCom = comunidade;
   vozCanalInfo = cv ? { id: cv.id, nome: cv.nome } : { id, nome: 'Canal de voz' };
   canalVoz = canal;
@@ -1162,6 +1163,16 @@ function sairDaVoz({ publicar = true, navegar = true } = {}) {
 }
 
 $('pvSair').onclick = () => sairDaVoz();
+
+// tempo na call (conta desde que eu entrei no canal de voz)
+let vozDesde = 0;
+function atualizarTempoCall() {
+  if (!vozId || !vozDesde) return;
+  const t = Math.floor((Date.now() - vozDesde) / 1000);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), seg = t % 60;
+  $('pvTempo').textContent = (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(seg).padStart(2, '0');
+}
+setInterval(atualizarTempoCall, 1000);
 // clicar no nome do canal no painel "Voz conectada" volta pra comunidade da chamada
 $('pvCanal').onclick = () => {
   if (!vozId) return;
@@ -1172,6 +1183,7 @@ $('pvCanal').onclick = () => {
 let railVozId = null;
 function renderPainelVoz() {
   $('painelVoz').hidden = !vozId;
+  atualizarTempoCall();
   if ($('painelMusica').hidden !== !vozId) renderMusica();
   desktop?.emChamada?.(!!vozId);
   // bolinha de voz no ícone da comunidade: só redesenha a barra quando a chamada muda de comunidade
