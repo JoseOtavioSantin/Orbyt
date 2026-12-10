@@ -1,11 +1,15 @@
 # Tela Compartilhada
 
-App web para compartilhar tela com os amigos: salas fixas, login, chat salvo, voz e várias telas ao mesmo tempo.
-O vídeo vai **direto de um PC para o outro** (WebRTC). O Supabase cuida de login, salas, chat e de "apresentar" os PCs.
+App web no estilo comunidade: cada **comunidade** tem **canais de texto** (chat salvo) e **canais de voz**
+(voz + compartilhar tela, com várias telas ao mesmo tempo).
+O vídeo vai **direto de um PC para o outro** (WebRTC). O Supabase cuida de login, comunidades, chat e de "apresentar" os PCs.
 
 ## 1. Criar o projeto no Supabase
 1. Em https://supabase.com, crie um projeto (o plano grátis serve).
 2. Vá em **SQL Editor → New query**, cole todo o `supabase.sql` e clique em **Run**.
+   Depois faça o mesmo com o `atualizacao-v3.sql` (é ele que cria os canais).
+   > **Já usava a versão antiga (salas)?** Rode só o `atualizacao-v3.sql`. Cada sala vira uma comunidade
+   > com o canal de texto `geral` (com todo o chat antigo) e o canal de voz `Geral`.
 3. Vá em **Authentication → Sign In / Providers → Email**:
    - Para facilitar entre amigos, desligue **Confirm email** (assim a conta funciona na hora).
 4. Vá em **Project Settings → API** e copie a **Project URL** e a **anon / publishable key**.
@@ -21,12 +25,16 @@ Depois, no Supabase, em **Authentication → URL Configuration**, coloque o ende
 > (uma normal e uma anônima, com contas diferentes).
 
 ## Como usar
-- Crie uma sala e mande o link (clique no código no topo da sala) para os amigos.
-- **Compartilhar tela**: escolha a qualidade antes (ou troque no meio). Para áudio do jogo/filme,
-  escolha *Tela inteira* e marque *Compartilhar áudio do sistema* (Chrome/Edge no Windows).
-- **Microfone**: botão ou tecla **M**. O avatar acende em verde quando a pessoa fala.
-- Em cada tela: 🔊 som, ⤢ destacar, ⛶ tela cheia (ou clique duplo).
-- Mais de um pode compartilhar ao mesmo tempo; as telas aparecem lado a lado.
+- As **comunidades** ficam na barra da esquerda. Crie no **+** ou entre com um código de convite (ícone de bússola).
+- Clique no nome da comunidade (no topo do painel) para convidar, criar canais de texto/voz, renomear, apagar ou sair.
+  O dono também renomeia/apaga cada canal passando o mouse sobre ele.
+- **Canal de texto**: chat salvo. **Canal de voz**: clique nele para entrar. Quem está em cada canal aparece embaixo dele.
+- Na chamada: microfone (tecla **M**), ensurdecer, qualidade, **Compartilhar tela**, **volume geral** e desconectar.
+  O canal de voz também tem um chat próprio (o botão de balão no topo mostra/esconde).
+- **Volume por pessoa**: clique em alguém no canal de voz (no painel ou no palco). Cada tela compartilhada tem
+  a própria barra de volume quando você passa o mouse. Os volumes ficam salvos no navegador.
+- Para ter o áudio do jogo/filme, escolha *Tela inteira* e marque *Compartilhar áudio do sistema* (Chrome/Edge no Windows).
+- Em cada tela: volume, destacar, tela cheia (ou clique duplo).
 
 ## Se alguém não conseguir ver a tela
 Acontece com internet 4G ou com CGNAT. A solução é um servidor TURN:
@@ -35,8 +43,10 @@ adicione no `ICE_SERVERS` do `config.js` (há um exemplo comentado lá).
 ## Arquivos
 | Arquivo | O que é |
 |---|---|
-| `index.html` | Estrutura das telas (login, salas, sala) |
+| `index.html` | Estrutura das telas (login, comunidades, canais) |
 | `style.css` | Visual |
-| `app.js` | Toda a lógica (login, salas, chat, WebRTC) |
+| `app.js` | Toda a lógica (login, comunidades, canais, chat, WebRTC) |
+| `icones.js` | Ícones em SVG |
 | `config.js` | Seus dados do Supabase e qualidades de vídeo |
 | `supabase.sql` | Tabelas, funções e regras de segurança do banco |
+| `atualizacao-v3.sql` | Comunidades com canais de texto e de voz |

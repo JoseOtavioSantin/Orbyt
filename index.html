@@ -13,9 +13,9 @@
 <!-- ============ LOGIN ============ -->
 <section id="telaLogin" class="login-fundo" hidden>
   <div class="login">
-    <div class="logo">📺</div>
+    <div class="logo"><i data-ic="logo" data-tam="30"></i></div>
     <h1>Tela Compartilhada</h1>
-    <p class="sub">Assista, jogue e converse com a galera.</p>
+    <p class="sub">Comunidades com chat, voz e compartilhamento de tela.</p>
 
     <div class="abas">
       <button class="aba ativa" data-aba="entrar">Entrar</button>
@@ -41,123 +41,188 @@
   </div>
 </section>
 
-<!-- ============ APP (estilo Discord) ============ -->
+<!-- ============ APP ============ -->
 <div id="app" class="app" hidden>
 
-  <!-- Coluna 1: barra de salas -->
+  <!-- Coluna 1: comunidades -->
   <nav class="rail">
-    <button class="rail-btn inicio" id="btnInicio" title="Início"><i data-ic="tv" data-tam="24"></i></button>
+    <button class="rail-btn inicio" id="btnInicio" data-tip="Início" data-lado="direita"><i data-ic="logo" data-tam="24"></i></button>
     <div class="rail-sep"></div>
-    <div id="railSalas" class="rail-salas"></div>
-    <button class="rail-btn acao" id="btnNovaSala" title="Criar sala"><i data-ic="plus" data-tam="24"></i></button>
-    <button class="rail-btn acao" id="btnEntrarCodigo" title="Entrar com código"><i data-ic="link" data-tam="22"></i></button>
+    <div id="railComs" class="rail-coms"></div>
+    <button class="rail-btn acao" id="btnNovaCom" data-tip="Criar comunidade" data-lado="direita"><i data-ic="plus" data-tam="22"></i></button>
+    <button class="rail-btn acao" id="btnEntrarCodigo" data-tip="Entrar com código de convite" data-lado="direita"><i data-ic="compass" data-tam="22"></i></button>
   </nav>
 
-  <!-- Coluna 2: painel da sala + usuário -->
+  <!-- Coluna 2: canais + usuário -->
   <aside class="painel">
-    <header class="painel-topo">
-      <span id="painelTitulo" class="painel-titulo">Tela Compartilhada</span>
-      <button class="icone-btn" id="btnRenomear" title="Renomear sala" hidden><i data-ic="pencil" data-tam="16"></i></button>
-    </header>
-
-    <div class="painel-conteudo">
-      <div id="painelSemSala" class="painel-vazio">
-        <p>Escolha uma sala na barra à esquerda, ou crie uma nova no <b>+</b>.</p>
+    <div id="painelInicio" class="painel-bloco">
+      <header class="painel-topo"><span class="painel-titulo">Início</span></header>
+      <div class="painel-conteudo">
+        <p class="painel-vazio">Escolha uma comunidade na barra à esquerda, crie uma nova no <b>+</b> ou entre com um código de convite.</p>
       </div>
+    </div>
 
-      <div id="painelSala" hidden>
-        <div class="secao">
-          <div class="secao-titulo">Convite</div>
-          <button class="convite" id="btnConvite" title="Copiar link de convite">
-            <span id="salaCodigo" class="convite-codigo"></span>
-            <span class="convite-acao"><i data-ic="copy" data-tam="14"></i> Copiar link</span>
-          </button>
+    <div id="painelCom" class="painel-bloco" hidden>
+      <button class="painel-topo com-topo" id="btnCom">
+        <span id="comNome" class="painel-titulo"></span>
+        <i data-ic="chevronDown" data-tam="18"></i>
+      </button>
+      <div class="painel-conteudo">
+        <button class="convite-card" id="btnConvitePainel">
+          <span class="convite-ic"><i data-ic="userPlus" data-tam="18"></i></span>
+          <span class="convite-txt"><b>Convidar amigos</b><small>Código <span id="comCodigo"></span></small></span>
+          <i data-ic="copy" data-tam="16"></i>
+        </button>
+
+        <div class="grupo">
+          <div class="grupo-topo">
+            <span>Canais de texto</span>
+            <button class="mini-btn" id="btnAddTexto" data-tip="Criar canal de texto"><i data-ic="plus" data-tam="16"></i></button>
+          </div>
+          <div id="listaTexto" class="lista-canais"></div>
         </div>
 
-        <div class="secao">
-          <div class="secao-titulo"><i data-ic="users" data-tam="14"></i> Na sala — <span id="nOnline">0</span></div>
-          <ul id="listaMembros" class="membros"></ul>
+        <div class="grupo">
+          <div class="grupo-topo">
+            <span>Canais de voz</span>
+            <button class="mini-btn" id="btnAddVoz" data-tip="Criar canal de voz"><i data-ic="plus" data-tam="16"></i></button>
+          </div>
+          <div id="listaVoz" class="lista-canais"></div>
         </div>
 
-        <div class="secao">
-          <button class="link-perigo" id="btnRemoverSala"></button>
+        <div class="grupo">
+          <div class="grupo-topo"><span>Online — <span id="nOnline">0</span></span></div>
+          <div id="listaOnline" class="lista-online"></div>
         </div>
       </div>
+    </div>
+
+    <!-- conexão de voz -->
+    <div id="painelVoz" class="painel-voz" hidden>
+      <div class="pv-info">
+        <div class="pv-status"><i data-ic="signal" data-tam="15"></i> Voz conectada</div>
+        <button class="pv-canal" id="pvCanal" data-tip="Ir para o canal"></button>
+      </div>
+      <button class="icone-btn" id="pvTela" data-tip="Compartilhar tela"></button>
+      <button class="icone-btn" id="pvSair" data-tip="Desconectar"><i data-ic="phoneOff" data-tam="18"></i></button>
     </div>
 
     <!-- barra do usuário -->
     <div class="usuario-barra">
-      <button class="usuario-info" id="btnPerfil" title="Trocar apelido">
+      <div class="usuario-info">
         <span class="avatar" id="meuAvatar"></span>
         <span class="usuario-textos">
           <span id="meuApelido" class="usuario-nome"></span>
-          <span id="meuStatus" class="usuario-status">online</span>
+          <span id="meuStatus" class="usuario-status">Online</span>
         </span>
-      </button>
-      <button class="icone-btn" id="btnMicMini" title="Microfone (M)"></button>
-      <button class="icone-btn" id="btnSair" title="Sair da conta"><i data-ic="logout" data-tam="18"></i></button>
+      </div>
+      <button class="icone-btn" id="btnMicMini" data-tip="Microfone (M)"></button>
+      <button class="icone-btn" id="btnSurdoMini" data-tip="Ensurdecer"></button>
+      <button class="icone-btn" id="btnConfig" data-tip="Configurações"><i data-ic="settings" data-tam="18"></i></button>
     </div>
   </aside>
 
-  <!-- Coluna 3: palco -->
+  <!-- Coluna 3: conteúdo -->
   <main class="principal">
     <header class="principal-topo">
-      <button class="icone-btn so-mobile" id="btnMenu" title="Salas"><i data-ic="menu"></i></button>
-      <span class="hash"><i data-ic="hash" data-tam="22"></i></span>
-      <span id="topoTitulo" class="topo-titulo">início</span>
-      <span class="conexao" id="statusConexao"></span>
+      <button class="icone-btn so-mobile" id="btnMenu" title="Canais"><i data-ic="menu"></i></button>
+      <span id="topoIcone" class="topo-icone"></span>
+      <span id="topoTitulo" class="topo-titulo">Início</span>
+      <span id="topoDesc" class="topo-desc"></span>
       <span class="espaco"></span>
-      <button class="icone-btn" id="btnChatToggle" title="Mostrar/ocultar chat"><i data-ic="chat"></i></button>
+      <span class="conexao" id="statusConexao"></span>
+      <button class="icone-btn" id="btnConvidarTopo" data-tip="Convidar pessoas" data-lado="baixo" hidden><i data-ic="userPlus"></i></button>
+      <button class="icone-btn" id="btnChatToggle" data-tip="Mostrar/ocultar chat" data-lado="baixo" hidden><i data-ic="chat"></i></button>
     </header>
 
-    <!-- Sem sala aberta -->
-    <section id="boasVindas" class="boas-vindas">
-      <div class="bv-icone"><i data-ic="tv" data-tam="56"></i></div>
-      <h2>E aí, <span id="bvNome"></span>!</h2>
-      <p class="sub">Crie uma sala pra galera ou entre com o código que te mandaram.</p>
-      <div class="bv-acoes">
-        <button class="bv-card" id="bvCriar">
-          <span class="bv-emoji"><i data-ic="plus" data-tam="28"></i></span>
-          <b>Criar sala</b>
-          <span>Fica salva pra vocês voltarem sempre</span>
-        </button>
-        <button class="bv-card" id="bvEntrar">
-          <span class="bv-emoji"><i data-ic="link" data-tam="26"></i></span>
-          <b>Entrar com código</b>
-          <span>6 letras que um amigo te passou</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- Sala aberta -->
-    <section id="areaSala" class="area-sala" hidden>
-      <div class="palco" id="palco">
-              </div>
-
-      <footer class="controles">
-        <button class="ctrl" id="btnMic" title="Microfone (M)"><span class="ic"></span><span class="txt">Microfone</span></button>
-        <div class="ctrl-tela">
-          <span class="sel-ic"><i data-ic="gauge" data-tam="18"></i></span>
-          <select id="selQualidade" title="Qualidade da transmissão"></select>
-          <button class="ctrl destaque" id="btnTela"><span class="ic"></span><span class="txt">Compartilhar tela</span></button>
+    <div class="corpo">
+      <!-- Sem comunidade aberta -->
+      <section id="view-inicio" class="boas-vindas">
+        <div class="bv-icone"><i data-ic="logo" data-tam="40"></i></div>
+        <h2>E aí, <span id="bvNome"></span>!</h2>
+        <p class="sub">Crie uma comunidade pra galera ou entre com o código que te mandaram.</p>
+        <div class="bv-acoes">
+          <button class="bv-card" id="bvCriar">
+            <span class="bv-ic"><i data-ic="plus" data-tam="24"></i></span>
+            <b>Criar comunidade</b>
+            <span>Com canais de texto e de voz, do seu jeito</span>
+          </button>
+          <button class="bv-card" id="bvEntrar">
+            <span class="bv-ic"><i data-ic="compass" data-tam="24"></i></span>
+            <b>Entrar com código</b>
+            <span>6 letras que um amigo te passou</span>
+          </button>
         </div>
-        <button class="ctrl perigo" id="btnSairSala" title="Sair da sala"><span class="ic"><i data-ic="phoneOff"></i></span><span class="txt">Desconectar</span></button>
-      </footer>
-    </section>
-  </main>
+      </section>
 
-  <!-- Coluna 4: chat -->
-  <aside class="chat-col" id="chatCol">
-    <header class="chat-topo"><i data-ic="chat" data-tam="18"></i> <span>Chat</span><span id="chatAviso" class="chat-aviso" hidden>ninguém transmitindo — clique em <b>Compartilhar tela</b> pra começar</span></header>
-    <div id="mensagens" class="mensagens"></div>
-    <form id="formChat" class="form-chat">
-      <input id="inputChat" placeholder="Mensagem…" maxlength="1000" autocomplete="off">
-      <button class="btn-enviar" title="Enviar"><i data-ic="send" data-tam="18"></i></button>
-    </form>
-  </aside>
+      <!-- Comunidade sem canais -->
+      <section id="view-semCanal" class="boas-vindas" hidden>
+        <div class="bv-icone"><i data-ic="hash" data-tam="40"></i></div>
+        <h2>Nenhum canal por aqui</h2>
+        <p class="sub" id="semCanalTxt"></p>
+      </section>
+
+      <!-- Canal de texto -->
+      <section id="view-texto" class="view-texto" hidden>
+        <div class="chat" id="chatCol">
+          <header class="chat-topo"><i data-ic="chat" data-tam="16"></i><span id="chatTitulo">Chat</span></header>
+          <div id="mensagens" class="mensagens"></div>
+          <form id="formChat" class="form-chat">
+            <input id="inputChat" placeholder="Mensagem…" maxlength="1000" autocomplete="off">
+            <button class="btn-enviar" title="Enviar"><i data-ic="send" data-tam="18"></i></button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Canal de voz -->
+      <section id="view-voz" class="view-voz" hidden>
+        <div class="voz-centro">
+          <div class="palco" id="palco">
+            <div class="telas" id="telas"></div>
+            <div class="participantes" id="participantes"></div>
+          </div>
+
+          <footer class="dock">
+            <button class="dock-btn" id="btnMic" data-tip="Microfone (M)"></button>
+            <button class="dock-btn" id="btnSurdo" data-tip="Ensurdecer"></button>
+            <span class="dock-sep"></span>
+            <label class="dock-sel" data-tip="Qualidade da transmissão">
+              <i data-ic="gauge" data-tam="16"></i>
+              <select id="selQualidade"></select>
+              <i class="dock-sel-seta" data-ic="chevronDown" data-tam="14"></i>
+            </label>
+            <button class="dock-btn largo destaque" id="btnTela"><span class="ic"></span><span class="txt">Compartilhar tela</span></button>
+            <span class="dock-sep"></span>
+            <div class="dock-vol">
+              <button class="dock-btn mini" id="btnVolGeral" data-tip="Volume geral"></button>
+              <input type="range" id="volGeral" min="0" max="100" step="1" aria-label="Volume geral">
+              <span class="dock-vol-valor" id="volGeralValor"></span>
+            </div>
+            <span class="dock-sep"></span>
+            <button class="dock-btn perigo" id="btnSairVoz" data-tip="Desconectar"><i data-ic="phoneOff"></i></button>
+          </footer>
+        </div>
+        <aside class="chat-lado" id="chatLado"></aside>
+      </section>
+    </div>
+  </main>
 </div>
 
-<!-- Janela de texto (criar/renomear/código/apelido) -->
+<!-- Menu suspenso (comunidade, configurações) -->
+<div id="menu" class="menu" hidden></div>
+
+<!-- Volume de uma pessoa -->
+<div id="popVol" class="pop-vol" hidden>
+  <div class="pop-vol-topo"><span id="popVolAvatar"></span><b id="popVolNome"></b></div>
+  <label class="pop-vol-rotulo" for="popVolRange">Volume da voz <span id="popVolValor"></span></label>
+  <input type="range" id="popVolRange" min="0" max="100" step="1">
+  <button class="pop-vol-reset" id="popVolReset">Voltar ao padrão</button>
+</div>
+
+<!-- Dica ao passar o mouse -->
+<div id="tip" class="tip" hidden></div>
+
+<!-- Janela de texto/confirmação -->
 <dialog id="modal" class="modal">
   <form method="dialog" id="modalForm">
     <h3 id="modalTitulo"></h3>
