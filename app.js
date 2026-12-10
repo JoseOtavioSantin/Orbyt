@@ -1118,10 +1118,16 @@ function fecharPeer(id) {
    ===================================================================== */
 $('btnTela').onclick = $('pvTela').onclick = () => (telaStream ? pararTela(true) : compartilharTela());
 
+// true enquanto o seletor de tela está aberto: cliques repetidos não abrem outro
+let abrindoTela = false;
+
 async function compartilharTela() {
+  if (abrindoTela) return;
   if (!vozId) return toast('Entre num canal de voz pra compartilhar a tela.');
   seletorCancelado = false;
   const q = qualidadeAtual();
+  abrindoTela = true;
+  atualizarBotoes();
   try {
     const s = await navigator.mediaDevices.getDisplayMedia({
       video: restricoesVideo(q),
@@ -1145,6 +1151,9 @@ async function compartilharTela() {
     await publicarPresenca();
   } catch (e) {
     if (e.name !== 'NotAllowedError' && !seletorCancelado) toast('Não foi possível compartilhar: ' + e.message);
+  } finally {
+    abrindoTela = false;
+    atualizarBotoes();
   }
 }
 
@@ -1311,6 +1320,7 @@ function atualizarBotoes() {
     b.dataset.tip = surdo ? 'Reativar som' : 'Ensurdecer';
   }
   $('btnTela').classList.toggle('ativo', !!telaStream);
+  $('btnTela').disabled = $('pvTela').disabled = abrindoTela;
   $('btnTela').querySelector('.ic').innerHTML = ic(telaStream ? 'shareOff' : 'share');
   $('btnTela').querySelector('.txt').textContent = telaStream ? 'Parar transmissão' : 'Compartilhar tela';
   $('pvTela').innerHTML = ic(telaStream ? 'shareOff' : 'share', 18);

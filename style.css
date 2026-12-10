@@ -363,6 +363,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .dock-btn.mini { width: 34px; height: 34px; background: transparent; }
 .dock-btn.mini:hover { background: var(--ativo); }
 .dock-btn .ic { display: inline-flex; }
+.dock-btn:disabled, .icone-btn:disabled { opacity: .55; cursor: default; pointer-events: none; }
 .dock-sel {
   position: relative; height: 46px; display: flex; align-items: center; gap: 4px; padding: 0 12px;
   background: var(--elev2); border-radius: 23px; color: var(--sub); cursor: pointer;
