@@ -212,7 +212,8 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 #pvSair:hover { color: var(--verm); }
 
 .usuario-barra { background: #0e1014; padding: 8px; display: flex; align-items: center; gap: 2px; flex-shrink: 0; border-top: 1px solid var(--linha); }
-.usuario-info { flex: 1; display: flex; align-items: center; gap: 8px; padding: 2px 4px; min-width: 0; }
+.usuario-info { flex: 1; display: flex; align-items: center; gap: 8px; padding: 2px 4px; min-width: 0; border-radius: 6px; cursor: pointer; transition: background .15s; }
+.usuario-info:hover { background: var(--ativo); }
 .usuario-textos { display: flex; flex-direction: column; min-width: 0; }
 .usuario-nome { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usuario-status { font-size: 11px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -412,6 +413,34 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .estado-icones .mudo-local { color: var(--sub); }
 .pop-vol-reset { align-self: flex-start; border: 0; background: none; color: var(--sub); font-size: 12px; cursor: pointer; padding: 0; }
 .pop-vol-reset:hover { color: var(--txt); text-decoration: underline; }
+
+.perfil-card {
+  position: fixed; z-index: 60; width: 300px; background: #0c0d11; border: 1px solid var(--linha2);
+  border-radius: 14px; box-shadow: var(--sombra); overflow: hidden;
+}
+.pc-banner { height: 76px; }
+.pc-topo { padding: 0 14px; margin-top: -46px; }
+.pc-avatar { position: relative; padding: 0; border: 6px solid #0c0d11; border-radius: 50%; background: #0c0d11; cursor: pointer; display: inline-grid; }
+.pc-avatar .avatar { width: 84px; height: 84px; font-size: 34px; }
+.pc-avatar-over {
+  position: absolute; inset: 0; border-radius: 50%; background: #000000a8; color: #fff;
+  display: grid; place-items: center; opacity: 0; transition: opacity .15s;
+}
+.pc-avatar:hover .pc-avatar-over { opacity: 1; }
+.pc-corpo { padding: 6px 16px 12px; display: flex; flex-direction: column; gap: 6px; }
+.pc-nome { font-size: 19px; font-weight: 700; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-status { font-size: 12px; color: var(--sub); margin-top: -4px; }
+.pc-sep { height: 1px; background: var(--linha2); margin: 6px 0; }
+.pc-rotulo { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--sub); margin-top: 6px; }
+.pc-linha { display: flex; gap: 6px; }
+.pc-linha input { padding: 8px 10px; }
+.pc-salvar { padding: 8px 12px; }
+.pc-cores { display: flex; gap: 8px; flex-wrap: wrap; }
+.pc-cor { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; display: grid; place-items: center; color: #fff; transition: transform .1s; }
+.pc-cor:hover { transform: scale(1.12); }
+.pc-cor.sel { box-shadow: 0 0 0 2px #0c0d11, 0 0 0 4px #fff; }
+.pc-botoes { display: flex; gap: 6px; }
+.pc-botoes .btn { flex: 1; padding: 8px 10px; font-size: 13px; }
 
 .tip {
   position: fixed; z-index: 70; pointer-events: none; background: #050608; color: var(--txt); border: 1px solid var(--linha2);

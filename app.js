@@ -97,6 +97,7 @@ function atualizarAvatares(id) {
   const p = perfis.get(id);
   if (!p) return;
   document.querySelectorAll(`.avatar[data-user="${id}"]`).forEach(a => pintarAvatar(a, id, p.apelido, p.cor));
+  document.querySelectorAll(`[data-nome-user="${id}"]`).forEach(n => { n.textContent = p.apelido; n.style.color = p.cor; });
 }
 function elem(tag, classe, texto) {
   const e = document.createElement(tag);
@@ -185,9 +186,9 @@ function abrirMenu(ancora, itens, opcoes) {
   posicionar(m, ancora, opcoes);
 }
 
-function fecharFlutuantes() { $('menu').hidden = true; $('popVol').hidden = true; }
+function fecharFlutuantes() { $('menu').hidden = true; $('popVol').hidden = true; $('perfilCard').hidden = true; }
 document.addEventListener('mousedown', e => {
-  for (const id of ['menu', 'popVol']) {
+  for (const id of ['menu', 'popVol', 'perfilCard']) {
     const el = $(id);
     if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) el.hidden = true;
   }
@@ -333,11 +334,9 @@ function atualizarMeuPerfil() {
   $('bvNome').textContent = eu.apelido;
   const av = criarAvatar(eu.id, eu.apelido, eu.cor);
   av.id = 'meuAvatar';
-  av.classList.add('clicavel');
-  av.dataset.tip = 'Alterar foto de perfil';
-  av.onclick = escolherFoto;
   $('meuAvatar').replaceWith(av);
   atualizarAvatares(eu.id);
+  if (!$('perfilCard').hidden) renderPerfilCard();
   atualizarStatus();
 }
 
@@ -346,31 +345,87 @@ function atualizarStatus() {
   $('meuStatus').textContent = telaStream ? 'Transmitindo a tela' : vozId ? 'Em chamada de voz' : 'Online';
 }
 
-async function trocarApelido() {
-  const novo = await pedirTexto({
-    titulo: 'Seu apelido',
-    descricao: 'É assim que os amigos te veem nas comunidades e no chat.',
-    valor: eu.apelido, max: 24, botao: 'Salvar',
-  });
+async function salvarApelido(novo) {
+  novo = (novo || '').trim().slice(0, 24);
   if (!novo || novo === eu.apelido) return;
   const { error } = await sb.from('perfis').update({ apelido: novo }).eq('id', eu.id);
   if (error) return toast('Não deu pra salvar: ' + error.message);
   eu.apelido = novo;
-  perfis.set(eu.id, { apelido: novo, cor: eu.cor, foto: eu.foto });
-  atualizarMeuPerfil();
-  renderTudo();
-  publicarPresenca();
+  atualizarMinhaPessoa();
   toast('Apelido atualizado!');
 }
 
-$('btnConfig').dataset.abre = 'menu';
-$('btnConfig').onclick = () => abrirMenu($('btnConfig'), [
-  { ic: 'pencil', txt: 'Trocar apelido', acao: trocarApelido },
-  { ic: 'image', txt: eu?.foto ? 'Trocar foto de perfil' : 'Colocar foto de perfil', acao: escolherFoto },
-  ...(eu?.foto ? [{ ic: 'trash', txt: 'Remover foto', acao: removerFoto }] : []),
-  '-',
-  { ic: 'logout', txt: 'Sair da conta', perigo: true, acao: sairDaConta },
-]);
+async function salvarCor(cor) {
+  if (cor === eu.cor) return;
+  const { error } = await sb.from('perfis').update({ cor }).eq('id', eu.id);
+  if (error) return toast('Não deu pra salvar a cor: ' + error.message);
+  eu.cor = cor;
+  atualizarMinhaPessoa();
+}
+
+// Depois de mudar apelido/cor/foto: atualiza tudo na tela e avisa os outros
+function atualizarMinhaPessoa() {
+  perfis.set(eu.id, { apelido: eu.apelido, cor: eu.cor, foto: eu.foto });
+  atualizarMeuPerfil();
+  renderTudo();
+  publicarPresenca();
+}
+
+/* ---------- cartão de perfil (abre em cima da barra do usuário) ---------- */
+const CORES_PERFIL = ['#5a7cff', '#8e6bff', '#e5489b', '#e5484d', '#e5762e', '#f5a524', '#2fbf71', '#12a594'];
+
+function abrirPerfil() {
+  if (!eu) return;
+  const card = $('perfilCard');
+  if (!card.hidden) { card.hidden = true; return; }
+  fecharFlutuantes();
+  $('pcApelido').value = eu.apelido;
+  renderPerfilCard();
+  posicionar(card, document.querySelector('.usuario-barra'));
+}
+
+function renderPerfilCard() {
+  if (!eu) return;
+  $('pcBanner').style.background = `linear-gradient(135deg, ${eu.cor}, ${eu.cor}66)`;
+  const av = criarAvatar(eu.id, eu.apelido, eu.cor);
+  delete av.dataset.av;
+  av.id = 'pcAvatar';
+  $('pcAvatar').replaceWith(av);
+  $('pcNome').textContent = eu.apelido;
+  $('pcStatus').textContent = $('meuStatus').textContent;
+  $('pcSalvar').hidden = $('pcApelido').value.trim() === eu.apelido || !$('pcApelido').value.trim();
+
+  const cores = $('pcCores');
+  cores.innerHTML = '';
+  for (const c of CORES_PERFIL) {
+    const b = elem('button', 'pc-cor' + (c === eu.cor ? ' sel' : ''));
+    b.style.background = c;
+    b.title = 'Usar esta cor';
+    if (c === eu.cor) b.innerHTML = ic('check', 14);
+    b.onclick = () => salvarCor(c);
+    cores.appendChild(b);
+  }
+  $('pcFoto').textContent = eu.foto ? 'Trocar foto' : 'Enviar foto';
+  $('pcRemoverFoto').hidden = !eu.foto;
+}
+
+$('pcApelido').oninput = () => {
+  const v = $('pcApelido').value.trim();
+  $('pcSalvar').hidden = !v || v === eu.apelido;
+};
+$('pcApelido').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); salvarApelido($('pcApelido').value); }
+  if (e.key === 'Escape') { $('pcApelido').value = eu.apelido; $('pcApelido').oninput(); }
+};
+$('pcSalvar').onclick = () => salvarApelido($('pcApelido').value);
+$('pcAvatarBtn').onclick = $('pcFoto').onclick = () => escolherFoto();
+$('pcRemoverFoto').onclick = () => removerFoto();
+$('pcSair').onclick = () => { fecharFlutuantes(); sairDaConta(); };
+
+for (const el of [$('btnConfig'), document.querySelector('.usuario-info')]) {
+  el.dataset.abre = 'perfilCard';
+  el.onclick = abrirPerfil;
+}
 
 /* ---------- foto de perfil ---------- */
 let temFotos = true;
@@ -436,10 +491,7 @@ async function removerFoto() {
 
 function aplicarMinhaFoto(url) {
   eu.foto = url;
-  perfis.set(eu.id, { apelido: eu.apelido, cor: eu.cor, foto: url });
-  atualizarMeuPerfil();
-  renderTudo();
-  publicarPresenca();
+  atualizarMinhaPessoa();
 }
 
 /* =====================================================================
@@ -829,7 +881,8 @@ function sincronizarPresenca() {
     membros.set(id, m);
     const fotoAntes = perfis.get(id)?.foto;
     perfis.set(id, { apelido: m.apelido, cor: m.cor, foto: fotoValida(m.foto) ? m.foto : null });
-    if (fotoAntes !== perfis.get(id).foto) atualizarAvatares(id);
+    const ant = perfis.get(id);
+    if (fotoAntes !== ant.foto || antes?.apelido !== m.apelido || antes?.cor !== m.cor) atualizarAvatares(id);
     if (vozId && m.voz === vozId && antes?.voz !== vozId) bip('entrar');
     if (vozId && antes?.voz === vozId && m.voz !== vozId) bip('sair');
   }
@@ -1667,6 +1720,7 @@ function adicionarMensagem(msg) {
     const cab = elem('div', 'cab');
     const nome = elem('span', '', p.apelido);
     nome.style.color = p.cor;
+    nome.dataset.nomeUser = msg.user_id;
     cab.append(nome, elem('span', 'hora', hora(msg.criado_em)));
     corpo.appendChild(cab);
   }

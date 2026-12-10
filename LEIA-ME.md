@@ -37,7 +37,7 @@ Depois, no Supabase, em **Authentication → URL Configuration**, coloque o ende
   a própria barra de volume quando você passa o mouse. Os volumes ficam salvos no navegador.
 - Para ter o áudio do jogo/filme, escolha *Tela inteira* e marque *Compartilhar áudio do sistema* (Chrome/Edge no Windows).
 - Em cada tela: volume, destacar, tela cheia (ou clique duplo).
-- **Foto de perfil**: clique no seu avatar (canto de baixo) ou na engrenagem → *Colocar foto de perfil*.
+- **Perfil**: clique no seu nome (canto de baixo) ou na engrenagem. No cartão dá pra trocar foto, apelido e cor, ou sair da conta.
 
 ## Se alguém não conseguir ver a tela
 Acontece com internet 4G ou com CGNAT. A solução é um servidor TURN:

@@ -113,7 +113,7 @@
       </div>
       <button class="icone-btn" id="btnMicMini" data-tip="Microfone (M)"></button>
       <button class="icone-btn" id="btnSurdoMini" data-tip="Ensurdecer"></button>
-      <button class="icone-btn" id="btnConfig" data-tip="Configurações"><i data-ic="settings" data-tam="18"></i></button>
+      <button class="icone-btn" id="btnConfig" data-tip="Perfil e configurações"><i data-ic="settings" data-tam="18"></i></button>
     </div>
   </aside>
 
@@ -203,6 +203,40 @@
 
 <!-- Menu suspenso (comunidade, configurações) -->
 <div id="menu" class="menu" hidden></div>
+
+<!-- Cartão de perfil -->
+<div id="perfilCard" class="perfil-card" hidden>
+  <div class="pc-banner" id="pcBanner"></div>
+  <div class="pc-topo">
+    <button class="pc-avatar" id="pcAvatarBtn" title="Alterar foto de perfil">
+      <span id="pcAvatar"></span>
+      <span class="pc-avatar-over"><i data-ic="camera" data-tam="22"></i></span>
+    </button>
+  </div>
+  <div class="pc-corpo">
+    <div class="pc-nome" id="pcNome"></div>
+    <div class="pc-status" id="pcStatus"></div>
+    <div class="pc-sep"></div>
+
+    <label class="pc-rotulo" for="pcApelido">Apelido</label>
+    <div class="pc-linha">
+      <input id="pcApelido" maxlength="24" autocomplete="off" placeholder="Como os amigos te veem">
+      <button class="btn primario pc-salvar" id="pcSalvar" hidden>Salvar</button>
+    </div>
+
+    <div class="pc-rotulo">Cor do perfil</div>
+    <div class="pc-cores" id="pcCores"></div>
+
+    <div class="pc-rotulo">Foto de perfil</div>
+    <div class="pc-botoes">
+      <button class="btn" id="pcFoto">Enviar foto</button>
+      <button class="btn" id="pcRemoverFoto">Remover</button>
+    </div>
+
+    <div class="pc-sep"></div>
+    <button class="menu-item perigo" id="pcSair"><span>Sair da conta</span><i data-ic="logout" data-tam="16"></i></button>
+  </div>
+</div>
 
 <!-- Volume de uma pessoa -->
 <div id="popVol" class="pop-vol" hidden>
