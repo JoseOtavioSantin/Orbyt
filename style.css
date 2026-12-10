@@ -72,6 +72,9 @@ input::placeholder { color: #5f6574; }
   font-weight: 700; font-size: 14px; color: #fff; flex-shrink: 0; position: relative;
   transition: box-shadow .12s; user-select: none;
 }
+.avatar.com-foto { background-size: cover; background-position: center; background-repeat: no-repeat; }
+.avatar.clicavel { cursor: pointer; }
+.avatar.clicavel:hover { filter: brightness(.8); }
 .avatar.falando { box-shadow: 0 0 0 2px var(--painel), 0 0 0 4px var(--ok); }
 .msg { min-height: 18px; font-size: 13px; color: var(--sub); margin-top: 10px; }
 .msg.erro { color: var(--verm); }

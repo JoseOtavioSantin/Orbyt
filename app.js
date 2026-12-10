@@ -65,14 +65,38 @@ function corDe(texto) {
   for (const c of texto || '') h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return cores[h % cores.length];
 }
+// Só aceita fotos do nosso bucket (a presença vem de outros navegadores)
+const PREFIXO_FOTOS = SUPABASE_URL.replace(/\/$/, '') + '/storage/v1/object/public/avatares/';
+const fotoValida = url => typeof url === 'string' && url.startsWith(PREFIXO_FOTOS) && !/["'()\\\s]/.test(url);
+const caminhoDaFoto = url => (fotoValida(url) ? decodeURIComponent(url.slice(PREFIXO_FOTOS.length)) : null);
+
+function pintarAvatar(a, id, nome, cor) {
+  const foto = perfis.get(id)?.foto;
+  a.style.backgroundColor = cor || '#5a7cff';
+  if (fotoValida(foto)) {
+    a.style.backgroundImage = `url("${foto}")`;
+    a.classList.add('com-foto');
+    a.textContent = '';
+  } else {
+    a.style.backgroundImage = '';
+    a.classList.remove('com-foto');
+    a.textContent = inicial(nome);
+  }
+}
 function criarAvatar(id, nome, cor, tamanho) {
   const a = document.createElement('span');
   a.className = 'avatar';
-  a.dataset.av = id;
-  a.style.background = cor || '#5a7cff';
+  a.dataset.av = id;     // usado pelo indicador de fala
+  a.dataset.user = id;   // usado pra trocar a foto depois
   if (tamanho) { a.style.width = a.style.height = tamanho + 'px'; a.style.fontSize = Math.round(tamanho * .42) + 'px'; }
-  a.textContent = inicial(nome);
+  pintarAvatar(a, id, nome, cor);
   return a;
+}
+// Atualiza todos os avatares já desenhados de uma pessoa (ex.: chat)
+function atualizarAvatares(id) {
+  const p = perfis.get(id);
+  if (!p) return;
+  document.querySelectorAll(`.avatar[data-user="${id}"]`).forEach(a => pintarAvatar(a, id, p.apelido, p.cor));
 }
 function elem(tag, classe, texto) {
   const e = document.createElement(tag);
@@ -279,13 +303,18 @@ async function aoMudarSessao(session) {
   }
   if (eu?.id === session.user.id) return;
 
-  const { data } = await sb.from('perfis').select('apelido, cor').eq('id', session.user.id).maybeSingle();
+  let { data, error } = await sb.from('perfis').select('apelido, cor, avatar_url').eq('id', session.user.id).maybeSingle();
+  if (error) {
+    temFotos = false; // banco sem a atualizacao-v4.sql
+    ({ data } = await sb.from('perfis').select('apelido, cor').eq('id', session.user.id).maybeSingle());
+  }
   eu = {
     id: session.user.id,
     apelido: data?.apelido || session.user.email.split('@')[0],
     cor: data?.cor || '#5a7cff',
+    foto: data?.avatar_url || null,
   };
-  perfis.set(eu.id, { apelido: eu.apelido, cor: eu.cor });
+  perfis.set(eu.id, { apelido: eu.apelido, cor: eu.cor, foto: eu.foto });
   atualizarMeuPerfil();
 
   $('telaLogin').hidden = true;
@@ -304,7 +333,11 @@ function atualizarMeuPerfil() {
   $('bvNome').textContent = eu.apelido;
   const av = criarAvatar(eu.id, eu.apelido, eu.cor);
   av.id = 'meuAvatar';
+  av.classList.add('clicavel');
+  av.dataset.tip = 'Alterar foto de perfil';
+  av.onclick = escolherFoto;
   $('meuAvatar').replaceWith(av);
+  atualizarAvatares(eu.id);
   atualizarStatus();
 }
 
@@ -323,7 +356,7 @@ async function trocarApelido() {
   const { error } = await sb.from('perfis').update({ apelido: novo }).eq('id', eu.id);
   if (error) return toast('Não deu pra salvar: ' + error.message);
   eu.apelido = novo;
-  perfis.set(eu.id, { apelido: novo, cor: eu.cor });
+  perfis.set(eu.id, { apelido: novo, cor: eu.cor, foto: eu.foto });
   atualizarMeuPerfil();
   renderTudo();
   publicarPresenca();
@@ -333,9 +366,81 @@ async function trocarApelido() {
 $('btnConfig').dataset.abre = 'menu';
 $('btnConfig').onclick = () => abrirMenu($('btnConfig'), [
   { ic: 'pencil', txt: 'Trocar apelido', acao: trocarApelido },
+  { ic: 'image', txt: eu?.foto ? 'Trocar foto de perfil' : 'Colocar foto de perfil', acao: escolherFoto },
+  ...(eu?.foto ? [{ ic: 'trash', txt: 'Remover foto', acao: removerFoto }] : []),
   '-',
   { ic: 'logout', txt: 'Sair da conta', perigo: true, acao: sairDaConta },
 ]);
+
+/* ---------- foto de perfil ---------- */
+let temFotos = true;
+
+function escolherFoto() {
+  if (!temFotos) return toast('Falta atualizar o banco: rode o arquivo atualizacao-v4.sql no Supabase.', 6000);
+  $('inputFoto').click();
+}
+
+// Recorta no centro (quadrado) e reduz pra 256×256
+async function prepararFoto(arquivo) {
+  const img = await createImageBitmap(arquivo);
+  const lado = Math.min(img.width, img.height), T = 256;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = T;
+  cv.getContext('2d').drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, T, T);
+  img.close?.();
+  const comoBlob = tipo => new Promise(r => cv.toBlob(r, tipo, 0.9));
+  let blob = await comoBlob('image/webp');
+  if (!blob || blob.type !== 'image/webp') blob = await comoBlob('image/jpeg');
+  return blob;
+}
+
+$('inputFoto').onchange = async () => {
+  const input = $('inputFoto');
+  const arquivo = input.files[0];
+  input.value = '';
+  if (!arquivo || !eu) return;
+  if (!arquivo.type.startsWith('image/')) return toast('Escolha um arquivo de imagem.');
+  if (arquivo.size > 15 * 1024 * 1024) return toast('Imagem muito grande (máximo 15 MB).');
+  toast('Enviando foto…', 10000);
+  try {
+    const blob = await prepararFoto(arquivo);
+    const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+    const caminho = `${eu.id}/${Date.now()}.${ext}`;
+    const { error } = await sb.storage.from('avatares').upload(caminho, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
+    if (error) throw error;
+    const url = sb.storage.from('avatares').getPublicUrl(caminho).data.publicUrl;
+    const { error: e2 } = await sb.from('perfis').update({ avatar_url: url }).eq('id', eu.id);
+    if (e2) { sb.storage.from('avatares').remove([caminho]); throw e2; }
+    const antiga = caminhoDaFoto(eu.foto);
+    if (antiga) sb.storage.from('avatares').remove([antiga]);
+    aplicarMinhaFoto(url);
+    toast('Foto de perfil atualizada!');
+  } catch (e) {
+    const m = e?.message || String(e);
+    toast(/bucket|not found/i.test(m)
+      ? 'Falta atualizar o banco: rode o arquivo atualizacao-v4.sql no Supabase.'
+      : 'Não deu pra enviar a foto: ' + m, 6000);
+  }
+};
+
+async function removerFoto() {
+  if (!eu?.foto) return;
+  if (!(await confirmar('Remover foto de perfil?', 'Seu avatar volta a mostrar a inicial do apelido.', 'Remover'))) return;
+  const { error } = await sb.from('perfis').update({ avatar_url: null }).eq('id', eu.id);
+  if (error) return toast('Não deu pra remover: ' + error.message);
+  const antiga = caminhoDaFoto(eu.foto);
+  if (antiga) sb.storage.from('avatares').remove([antiga]);
+  aplicarMinhaFoto(null);
+  toast('Foto removida.');
+}
+
+function aplicarMinhaFoto(url) {
+  eu.foto = url;
+  perfis.set(eu.id, { apelido: eu.apelido, cor: eu.cor, foto: url });
+  atualizarMeuPerfil();
+  renderTudo();
+  publicarPresenca();
+}
 
 /* =====================================================================
    COMUNIDADES (barra lateral)
@@ -703,6 +808,7 @@ async function publicarPresenca() {
     await canal.track({
       apelido: eu.apelido,
       cor: eu.cor,
+      foto: eu.foto || null,
       voz: vozId,
       tela: vozId ? telaStream?.id || null : null,
       mic: vozId ? micStream?.id || null : null,
@@ -721,7 +827,9 @@ function sincronizarPresenca() {
     const antes = membros.get(id);
     presentes.add(id);
     membros.set(id, m);
-    perfis.set(id, { apelido: m.apelido, cor: m.cor });
+    const fotoAntes = perfis.get(id)?.foto;
+    perfis.set(id, { apelido: m.apelido, cor: m.cor, foto: fotoValida(m.foto) ? m.foto : null });
+    if (fotoAntes !== perfis.get(id).foto) atualizarAvatares(id);
     if (vozId && m.voz === vozId && antes?.voz !== vozId) bip('entrar');
     if (vozId && antes?.voz === vozId && m.voz !== vozId) bip('sair');
   }
@@ -1479,8 +1587,9 @@ function renderCanais() {
 async function garantirPerfis(ids) {
   const faltam = [...new Set(ids)].filter(id => !perfis.has(id));
   if (!faltam.length) return;
-  const { data } = await sb.from('perfis').select('id, apelido, cor').in('id', faltam);
-  data?.forEach(p => perfis.set(p.id, { apelido: p.apelido, cor: p.cor }));
+  let { data, error } = await sb.from('perfis').select(temFotos ? 'id, apelido, cor, avatar_url' : 'id, apelido, cor').in('id', faltam);
+  if (error && temFotos) ({ data } = await sb.from('perfis').select('id, apelido, cor').in('id', faltam));
+  data?.forEach(p => perfis.set(p.id, { apelido: p.apelido, cor: p.cor, foto: p.avatar_url || null }));
 }
 
 async function abrirChat(c) {

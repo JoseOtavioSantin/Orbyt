@@ -7,8 +7,8 @@ O vídeo vai **direto de um PC para o outro** (WebRTC). O Supabase cuida de logi
 ## 1. Criar o projeto no Supabase
 1. Em https://supabase.com, crie um projeto (o plano grátis serve).
 2. Vá em **SQL Editor → New query**, cole todo o `supabase.sql` e clique em **Run**.
-   Depois faça o mesmo com o `atualizacao-v3.sql` (é ele que cria os canais).
-   > **Já usava a versão antiga (salas)?** Rode só o `atualizacao-v3.sql`. Cada sala vira uma comunidade
+   Depois faça o mesmo com o `atualizacao-v3.sql` (cria os canais) e o `atualizacao-v4.sql` (foto de perfil).
+   > **Já usava a versão antiga (salas)?** Rode só o `atualizacao-v3.sql` e o `atualizacao-v4.sql`. Cada sala vira uma comunidade
    > com o canal de texto `geral` (com todo o chat antigo) e o canal de voz `Geral`.
 3. Vá em **Authentication → Sign In / Providers → Email**:
    - Para facilitar entre amigos, desligue **Confirm email** (assim a conta funciona na hora).
@@ -37,6 +37,7 @@ Depois, no Supabase, em **Authentication → URL Configuration**, coloque o ende
   a própria barra de volume quando você passa o mouse. Os volumes ficam salvos no navegador.
 - Para ter o áudio do jogo/filme, escolha *Tela inteira* e marque *Compartilhar áudio do sistema* (Chrome/Edge no Windows).
 - Em cada tela: volume, destacar, tela cheia (ou clique duplo).
+- **Foto de perfil**: clique no seu avatar (canto de baixo) ou na engrenagem → *Colocar foto de perfil*.
 
 ## Se alguém não conseguir ver a tela
 Acontece com internet 4G ou com CGNAT. A solução é um servidor TURN:
@@ -52,3 +53,4 @@ adicione no `ICE_SERVERS` do `config.js` (há um exemplo comentado lá).
 | `config.js` | Seus dados do Supabase e qualidades de vídeo |
 | `supabase.sql` | Tabelas, funções e regras de segurança do banco |
 | `atualizacao-v3.sql` | Comunidades com canais de texto e de voz |
+| `atualizacao-v4.sql` | Foto de perfil (coluna + pasta no Storage) |
