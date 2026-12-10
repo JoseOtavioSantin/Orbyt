@@ -3,7 +3,7 @@
 // Supabase > Project Settings > API (ou "Data API" / "API Keys")
 // =====================================================================
 export const SUPABASE_URL = 'https://mkgtlbfkxjejezounqqo.supabase.co';
-export const SUPABASE_ANON_KEY = 'COLE_AQUI_A_ANON_KEY'; // a chave pública (anon / publishable), nunca a service_role
+export const SUPABASE_ANON_KEY = 'sb_publishable_E9I1U0qLRRGgWunIMzW-qw_3NsDhxRB'; // a chave pública (anon / publishable), nunca a service_role
 
 // Servidores para a conexão direta entre os PCs.
 // Os STUN do Google resolvem a maioria das redes. Se algum amigo estiver
