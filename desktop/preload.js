@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('orbytDesktop', {
   responderTela: escolha => ipcRenderer.send('orbyt:tela-escolhida', escolha
     ? { id: String(escolha.id), audio: !!escolha.audio }
     : null),
+  // Avisa o app se está numa chamada (pra não recarregar no meio da voz)
+  emChamada: valor => ipcRenderer.send('orbyt:em-chamada', !!valor),
   // Atalhos globais (Ctrl+Shift+M / Ctrl+Shift+D) e menu da bandeja
   aoAtalho: fn => ipcRenderer.on('orbyt:atalho', (_e, qual) => fn(qual)),
 });

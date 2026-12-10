@@ -1,7 +1,7 @@
 {
   "name": "orbyt-desktop",
   "productName": "Orbyt",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Orbyt: comunidades com chat, voz e compartilhamento de tela",
   "author": "Orbyt",
   "private": true,

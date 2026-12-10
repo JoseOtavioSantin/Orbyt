@@ -18,16 +18,28 @@ let janela = null;
 let bandeja = null;
 let saindo = false;
 let pedidoTela = null; // pedido de compartilhamento esperando o usuário escolher a tela
+let emChamada = false;  // o site avisa quando entra/sai de um canal de voz
 
 const confiavel = url => { try { return new URL(url).origin === ORIGEM; } catch { return false; } };
 
 // Só uma instância aberta: abrir de novo só traz a janela pra frente
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', mostrar);
+app.on('second-instance', () => mostrar({ atualizar: true }));
 app.setAppUserModelId('app.orbyt.desktop');
 
-function mostrar() {
+// Recarrega pegando a versão mais nova do site (sem usar o cache)
+function recarregar() {
   if (!janela) return;
+  const url = janela.webContents.getURL();
+  if (confiavel(url)) janela.webContents.reloadIgnoringCache();
+  else janela.loadURL(APP_URL); // estava na tela offline
+}
+
+// atualizar: ao reabrir o app que estava escondido na bandeja, pega a versão nova
+// (só se não estiver numa chamada, pra não derrubar a voz)
+function mostrar({ atualizar = false } = {}) {
+  if (!janela) return;
+  if (atualizar && !janela.isVisible() && !emChamada) recarregar();
   if (janela.isMinimized()) janela.restore();
   janela.show();
   janela.focus();
@@ -47,6 +59,14 @@ function criarJanela() {
     },
   });
   janela.removeMenu();
+  // F5 / Ctrl+R recarregam (o menu foi removido, então os atalhos são feitos aqui)
+  janela.webContents.on('before-input-event', (e, tecla) => {
+    if (tecla.type !== 'keyDown') return;
+    if (tecla.key === 'F5' || ((tecla.control || tecla.meta) && tecla.key.toLowerCase() === 'r')) {
+      e.preventDefault();
+      recarregar();
+    }
+  });
   janela.once('ready-to-show', () => janela.show());
   janela.loadURL(APP_URL);
 
@@ -110,6 +130,11 @@ function configurarSessao() {
     }
   });
 
+  ipcMain.on('orbyt:em-chamada', (e, valor) => {
+    if (janela && e.sender === janela.webContents) emChamada = !!valor;
+  });
+  janela?.webContents.on('did-start-navigation', (_e, _url, _inPlace, principal) => { if (principal) emChamada = false; });
+
   ipcMain.on('orbyt:tela-escolhida', (e, escolha) => {
     if (!janela || e.sender !== janela.webContents || !pedidoTela) return;
     const { responder, fontes } = pedidoTela;
@@ -126,14 +151,15 @@ function criarBandeja() {
   bandeja = new Tray(img.isEmpty() ? nativeImage.createFromPath(ICONE).resize({ width: 16, height: 16 }) : img);
   bandeja.setToolTip('Orbyt');
   bandeja.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Abrir o Orbyt', click: mostrar },
+    { label: 'Abrir o Orbyt', click: () => mostrar({ atualizar: true }) },
+    { label: 'Recarregar (F5)', click: () => { recarregar(); mostrar(); } },
     { type: 'separator' },
     { label: 'Ligar/desligar microfone (Ctrl+Shift+M)', click: () => enviarAtalho('mic') },
     { label: 'Ensurdecer (Ctrl+Shift+D)', click: () => enviarAtalho('surdo') },
     { type: 'separator' },
     { label: 'Sair do Orbyt', click: () => { saindo = true; app.quit(); } },
   ]));
-  bandeja.on('click', mostrar);
+  bandeja.on('click', () => mostrar({ atualizar: true }));
 }
 
 const enviarAtalho = qual => janela?.webContents.send('orbyt:atalho', qual);
@@ -144,9 +170,10 @@ function registrarAtalhos() {
   globalShortcut.register('CommandOrControl+Shift+D', () => enviarAtalho('surdo'));
 }
 
-app.whenReady().then(() => {
-  configurarSessao();
+app.whenReady().then(async () => {
+  await session.defaultSession.clearCache(); // sempre começa com a versão mais nova do site
   criarJanela();
+  configurarSessao();
   criarBandeja();
   registrarAtalhos();
 });

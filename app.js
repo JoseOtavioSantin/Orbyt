@@ -951,6 +951,7 @@ $('pvCanal').onclick = () => vozId && selecionarCanal(vozId);
 
 function renderPainelVoz() {
   $('painelVoz').hidden = !vozId;
+  desktop?.emChamada?.(!!vozId);
   if (!vozId) return;
   const c = canalDe(vozId);
   $('pvCanal').textContent = `${c?.nome || 'Canal de voz'} / ${comunidade?.nome || ''}`;
