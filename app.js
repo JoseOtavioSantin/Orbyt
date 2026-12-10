@@ -1007,6 +1007,8 @@ function conectarCanal() {
     .on('broadcast', { event: 'sinal' }, ({ payload }) => {
       if (canalVoz === ch && payload?.para === eu.id) receberSinal(payload.de, payload.voz, payload.dados);
     })
+    .on('broadcast', { event: 'musica' }, ({ payload }) => { if (canalVoz === ch) receberMusica(payload); })
+    .on('broadcast', { event: 'musica?' }, ({ payload }) => { if (canalVoz === ch) responderMusica(payload); })
     .on('broadcast', { event: 'com' }, ({ payload }) => {
       if (!minha() || !payload) return;
       if ('foto' in payload) aplicarFotoComunidade(comId, fotoValida(payload.foto) ? payload.foto : null);
@@ -1129,6 +1131,7 @@ async function entrarNaVoz(id) {
   await publicarPresenca();
   reconciliarPeers();
   renderTudo();
+  pedirMusica(); // quem já está na call manda o que está tocando
 }
 
 function sairDaVoz({ publicar = true, navegar = true } = {}) {
@@ -1141,6 +1144,7 @@ function sairDaVoz({ publicar = true, navegar = true } = {}) {
   vozId = null;
   telasMudas.clear();
   numTelas = 0;
+  pararMusica();
   $('telas').innerHTML = '';
   $('audios').innerHTML = '';
   bip('sair');
@@ -1168,6 +1172,7 @@ $('pvCanal').onclick = () => {
 let railVozId = null;
 function renderPainelVoz() {
   $('painelVoz').hidden = !vozId;
+  if ($('painelMusica').hidden !== !vozId) renderMusica();
   desktop?.emChamada?.(!!vozId);
   // bolinha de voz no ícone da comunidade: só redesenha a barra quando a chamada muda de comunidade
   if ((vozCom?.id || null) !== railVozId) { railVozId = vozCom?.id || null; renderRail(); }
@@ -1404,6 +1409,271 @@ $('selQualidade').onchange = async () => {
 };
 
 /* =====================================================================
+   MÚSICA NA CALL — YouTube sincronizado
+   Ninguém transmite áudio: cada pessoa toca o vídeo no próprio player do YouTube
+   e o Orbyt só mantém todo mundo no mesmo ponto (fila, play/pause, pular, posição).
+   O estado vai por broadcast pra quem está no mesmo canal de voz; quem entra depois
+   pede o estado ("musica?") e quem já está na call responde.
+   ===================================================================== */
+const musicaVazia = () => ({ fila: [], tocando: false, pos: 0, v: 0, autor: '' });
+let musica = musicaVazia();
+let musicaRecebidaEm = performance.now();   // quando o "pos" do estado atual valia
+let ytPlayer = null, ytPronto = null, ytCarregado = null; // ytCarregado = id do item que está no player
+let volumeMusica = guardado.ler('volMusica', 60);
+let musicaRecolhida = guardado.ler('musicaRecolhida', false);
+let arrastandoBarra = false;
+
+function idDoYoutube(texto) {
+  let u;
+  try { u = new URL(texto.trim().replace(/^(?!https?:)/i, 'https://')); } catch { return null; }
+  const h = u.hostname.replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (h === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+  else if (h === 'youtube.com' || h === 'youtube-nocookie.com') {
+    id = u.searchParams.get('v') || (/^\/(shorts|live|embed|v)\/([^/?#]+)/.exec(u.pathname) || [])[2];
+  }
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+
+const posMusica = () => musica.pos + (musica.tocando ? (performance.now() - musicaRecebidaEm) / 1000 : 0);
+const fmtTempo = t => { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+
+function carregarYT() {
+  if (!ytPronto) {
+    ytPronto = new Promise((ok, falhou) => {
+      if (window.YT?.Player) return ok(window.YT);
+      window.onYouTubeIframeAPIReady = () => ok(window.YT);
+      const sc = document.createElement('script');
+      sc.src = 'https://www.youtube.com/iframe_api';
+      sc.onerror = () => { ytPronto = null; falhou(new Error('YouTube indisponível')); };
+      document.head.appendChild(sc);
+    });
+  }
+  return ytPronto;
+}
+
+async function garantirPlayer() {
+  if (ytPlayer) return ytPlayer;
+  const YT = await carregarYT();
+  if (ytPlayer) return ytPlayer;
+  $('pmPlayerBox').hidden = false;
+  await new Promise(pronto => {
+    ytPlayer = new YT.Player('pmPlayer', {
+      width: '100%', height: '100%',
+      playerVars: { autoplay: 0, controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3, origin: location.origin },
+      events: {
+        onReady: () => pronto(),
+        onStateChange: e => {
+          if (e.data === YT.PlayerState.ENDED) musicaTerminou();
+          renderControlesMusica();
+        },
+        onError: e => {
+          const item = musica.fila[0];
+          if (!item || ytCarregado !== item.id) return;
+          toast([101, 150].includes(e.data) ? 'Esse vídeo não deixa tocar fora do YouTube. Pulando…' : 'Não deu pra tocar esse vídeo. Pulando…', 3500);
+          musicaTerminou();
+        },
+      },
+    });
+  });
+  aplicarVolumeMusica();
+  return ytPlayer;
+}
+
+// Deixa o player igual ao estado combinado
+async function aplicarMusica() {
+  renderMusica();
+  const item = musica.fila[0];
+  if (!item) {
+    ytCarregado = null;
+    try { ytPlayer?.stopVideo(); } catch {}
+    return;
+  }
+  let p;
+  try { p = await garantirPlayer(); } catch { return toast('Não deu pra carregar o player do YouTube.'); }
+  const alvo = posMusica();
+  if (ytCarregado !== item.id) {
+    ytCarregado = item.id;
+    if (musica.tocando) p.loadVideoById({ videoId: item.video, startSeconds: alvo });
+    else p.cueVideoById({ videoId: item.video, startSeconds: alvo });
+  } else {
+    if (Math.abs((p.getCurrentTime?.() || 0) - alvo) > 2.5) p.seekTo(alvo, true);
+    if (musica.tocando) p.playVideo(); else p.pauseVideo();
+  }
+  aplicarVolumeMusica();
+}
+
+function aplicarVolumeMusica() {
+  if (!ytPlayer?.setVolume) return;
+  ytPlayer.setVolume(volumeMusica);
+  if (surdo || !volumeMusica) ytPlayer.mute(); else ytPlayer.unMute();
+}
+
+// Muda o estado e avisa a call
+function publicarMusica(mudar) {
+  if (!vozId || !eu) return;
+  const atual = { ...musica, pos: posMusica() };
+  musica = { ...atual, ...mudar, v: musica.v + 1, autor: eu.id };
+  musicaRecebidaEm = performance.now();
+  aplicarMusica();
+  canalVoz?.send({ type: 'broadcast', event: 'musica', payload: { voz: vozId, estado: musica } });
+}
+
+function receberMusica(payload) {
+  const e = payload?.estado;
+  if (!vozId || payload.voz !== vozId || !e || !Array.isArray(e.fila)) return;
+  // a versão mais nova vence; empate: desempata pelo id de quem mandou (todo mundo chega no mesmo)
+  if (e.v < musica.v || (e.v === musica.v && String(e.autor) <= String(musica.autor))) return;
+  const antes = musica.fila.map(i => i.id);
+  musica = {
+    fila: e.fila.filter(i => i && /^[\w-]{11}$/.test(i.video)).slice(0, 100).map(i => ({
+      id: String(i.id).slice(0, 40), video: i.video, titulo: String(i.titulo || 'Vídeo do YouTube').slice(0, 160),
+      canal: i.canal ? String(i.canal).slice(0, 80) : '', thumb: `https://i.ytimg.com/vi/${i.video}/mqdefault.jpg`,
+      por: String(i.por || ''),
+    })),
+    tocando: !!e.tocando, pos: Math.max(0, +e.pos || 0), v: +e.v || 0, autor: String(e.autor || ''),
+  };
+  musicaRecebidaEm = performance.now();
+  // avisa quando alguém adiciona música
+  const nova = musica.fila.find(i => !antes.includes(i.id) && i.por !== eu?.id);
+  if (nova && antes.length + 1 === musica.fila.length) toast(`${perfis.get(nova.por)?.apelido || 'Alguém'} adicionou: ${nova.titulo}`, 3000);
+  aplicarMusica();
+}
+
+// Entrei na call: pergunta o que está tocando
+function pedirMusica() {
+  if (!vozId) return;
+  canalVoz?.send({ type: 'broadcast', event: 'musica?', payload: { voz: vozId } });
+}
+function responderMusica(payload) {
+  if (!vozId || payload?.voz !== vozId || !musica.v) return;
+  // um atraso aleatório evita todo mundo responder ao mesmo tempo
+  setTimeout(() => {
+    if (!vozId) return;
+    canalVoz?.send({ type: 'broadcast', event: 'musica', payload: { voz: vozId, estado: { ...musica, pos: posMusica() } } });
+  }, 100 + Math.random() * 500);
+}
+
+function musicaTerminou() {
+  const item = musica.fila[0];
+  if (!item || ytCarregado !== item.id) return;
+  publicarMusica({ fila: musica.fila.slice(1), pos: 0, tocando: musica.fila.length > 1 });
+}
+
+function pararMusica() {
+  musica = musicaVazia();
+  ytCarregado = null;
+  try { ytPlayer?.destroy(); } catch {}
+  ytPlayer = null;
+  const box = $('pmPlayerBox');
+  box.innerHTML = '<div id="pmPlayer"></div><div class="pm-tampa"></div>';
+  box.hidden = true;
+  renderMusica();
+}
+
+/* ---------- interface ---------- */
+function renderMusica() {
+  const painel = $('painelMusica');
+  painel.hidden = !vozId;
+  if (!vozId) return;
+  painel.classList.toggle('recolhido', musicaRecolhida);
+  $('pmRecolher').innerHTML = ic(musicaRecolhida ? 'chevronUp' : 'chevronDown', 16);
+  $('pmRecolher').dataset.tip = musicaRecolhida ? 'Mostrar player' : 'Recolher';
+  const item = musica.fila[0];
+  const proximas = musica.fila.slice(1);
+  $('pmQtd').textContent = proximas.length ? `· ${proximas.length} na fila` : '';
+  $('pmPlayerBox').hidden = !item;
+  $('pmInfo').hidden = $('pmProgresso').hidden = $('pmControles').hidden = !item;
+  if (item) {
+    $('pmNome').textContent = item.titulo;
+    $('pmNome').title = item.titulo;
+    const quem = item.por === eu?.id ? 'você' : perfis.get(item.por)?.apelido || 'alguém';
+    $('pmSub').textContent = (item.canal ? item.canal + ' · ' : '') + 'pedido por ' + quem;
+  }
+  const fila = $('pmFila');
+  fila.innerHTML = '';
+  proximas.forEach((i, n) => {
+    const li = elem('li', 'pm-item');
+    const img = document.createElement('img');
+    img.src = i.thumb; img.alt = ''; img.loading = 'lazy';
+    const nome = elem('span', '', `${n + 1}. ${i.titulo}`);
+    nome.title = i.titulo;
+    const del = elem('button');
+    del.innerHTML = ic('x', 14);
+    del.title = 'Tirar da fila';
+    del.onclick = () => publicarMusica({ fila: musica.fila.filter(x => x.id !== i.id) });
+    li.append(img, nome, del);
+    fila.appendChild(li);
+  });
+  renderControlesMusica();
+}
+
+function renderControlesMusica() {
+  $('pmPlay').innerHTML = ic(musica.tocando ? 'pause' : 'play', 16);
+}
+
+$('pmPlay').onclick = () => {
+  if (!musica.fila.length) return;
+  publicarMusica({ tocando: !musica.tocando });
+};
+$('pmPular').onclick = () => {
+  if (!musica.fila.length) return;
+  publicarMusica({ fila: musica.fila.slice(1), pos: 0, tocando: musica.fila.length > 1 });
+};
+$('pmRecolher').onclick = () => {
+  musicaRecolhida = !musicaRecolhida;
+  guardado.salvar('musicaRecolhida', musicaRecolhida);
+  renderMusica();
+};
+$('pmVol').value = volumeMusica;
+pintarRange($('pmVol'));
+$('pmVol').oninput = () => {
+  volumeMusica = +$('pmVol').value;
+  guardado.salvar('volMusica', volumeMusica);
+  pintarRange($('pmVol'));
+  aplicarVolumeMusica();
+};
+// barra de progresso: arrastar muda a posição pra todo mundo
+$('pmBarra').oninput = () => { arrastandoBarra = true; };
+$('pmBarra').onchange = () => {
+  arrastandoBarra = false;
+  const dur = ytPlayer?.getDuration?.() || 0;
+  if (dur) publicarMusica({ pos: ($('pmBarra').value / 1000) * dur });
+};
+
+$('pmAdd').onsubmit = async e => {
+  e.preventDefault();
+  const campo = $('pmLink');
+  const video = idDoYoutube(campo.value);
+  if (!video) return toast('Cole um link de vídeo do YouTube (youtube.com/watch?v=… ou youtu.be/…).', 4000);
+  if (musica.fila.length >= 100) return toast('A fila está cheia (100 músicas).');
+  campo.value = '';
+  // título e canal pela mesma função da prévia de links
+  const d = await buscarPrevia('https://www.youtube.com/watch?v=' + video);
+  if (!vozId) return;
+  const item = {
+    id: crypto.randomUUID(), video, titulo: d?.titulo || 'Vídeo do YouTube',
+    canal: (d?.descricao || '').replace(/^Canal: /, ''), thumb: `https://i.ytimg.com/vi/${video}/mqdefault.jpg`, por: eu.id,
+  };
+  const vazia = !musica.fila.length;
+  publicarMusica(vazia ? { fila: [item], pos: 0, tocando: true } : { fila: [...musica.fila, item] });
+  if (!vazia) toast('Adicionada à fila: ' + item.titulo, 2500);
+};
+
+// a cada segundo: atualiza o tempo e corrige quem ficou fora de sincronia
+setInterval(() => {
+  if (!vozId || !ytPlayer?.getCurrentTime || !musica.fila[0]) return;
+  const atual = ytPlayer.getCurrentTime() || 0;
+  const dur = ytPlayer.getDuration?.() || 0;
+  $('pmTempo').textContent = fmtTempo(atual);
+  $('pmDuracao').textContent = fmtTempo(dur);
+  if (!arrastandoBarra) { $('pmBarra').value = dur ? Math.round((atual / dur) * 1000) : 0; pintarRange($('pmBarra')); }
+  const estado = ytPlayer.getPlayerState?.();
+  if (musica.tocando && estado === 1 && Math.abs(atual - posMusica()) > 3) ytPlayer.seekTo(posMusica(), true);
+  if (musica.tocando && (estado === 2 || estado === 5) && ytCarregado === musica.fila[0].id) ytPlayer.playVideo();
+}, 1000);
+
+/* =====================================================================
    APP DESKTOP (Orbyt para Windows): seletor de tela próprio e atalhos globais
    ===================================================================== */
 const desktop = window.orbytDesktop || null;
@@ -1628,6 +1898,7 @@ function alternarSurdo() {
 
 function aplicarEstadoAudio() {
   micStream?.getAudioTracks().forEach(t => (t.enabled = !micMutado && !surdo));
+  aplicarVolumeMusica();
   aplicarVolumes();
   atualizarBotoes();
   renderTudo();

@@ -266,6 +266,49 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .estado-icones .assistindo { color: var(--txt2); display: inline-flex; }
 .tag-ao-vivo { background: var(--verm); color: #fff; font-size: 9px; font-weight: 800; padding: 2px 5px; border-radius: 4px; letter-spacing: .06em; }
 
+/* ---------- música na call ---------- */
+.painel-musica { border-top: 1px solid var(--linha); background: #0f1115; padding: 8px 10px 10px; }
+.painel-musica[hidden] { display: none; }
+.pm-topo { display: flex; align-items: center; gap: 6px; }
+.pm-titulo-sec { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #c39bff; }
+.pm-fila-qtd { flex: 1; font-size: 11px; color: var(--sub); }
+.pm-recolher { width: 26px; height: 26px; }
+.painel-musica.recolhido .pm-player, .painel-musica.recolhido .pm-fila, .painel-musica.recolhido .pm-add, .painel-musica.recolhido .pm-progresso { display: none !important; }
+.pm-corpo { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.pm-player { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #000; }
+.pm-player[hidden] { display: none; }
+.pm-player iframe, .pm-player > div { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.pm-tampa { position: absolute; inset: 0; } /* os controles são os do Orbyt (sincronizados), não os do YouTube */
+.pm-info[hidden], .pm-progresso[hidden], .pm-controles[hidden] { display: none; }
+.pm-nome { font-size: 13px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pm-sub { font-size: 11.5px; color: var(--sub); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-progresso { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.pm-progresso input { flex: 1; }
+.pm-controles { display: flex; align-items: center; gap: 6px; }
+.pm-btn {
+  width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--elev2); color: var(--txt); cursor: pointer;
+  display: grid; place-items: center; flex-shrink: 0; transition: background .15s;
+}
+.pm-btn:hover { background: #333845; }
+.pm-btn.primario { background: #8e6bff; color: #fff; border-radius: 8px; }
+.pm-btn.primario:hover { background: #7d58f5; }
+#pmPlay { width: 36px; height: 36px; background: #fff; color: #111; }
+#pmPlay:hover { transform: scale(1.05); }
+.pm-vol { flex: 1; display: flex; align-items: center; gap: 6px; color: var(--sub); min-width: 0; padding-left: 4px; }
+.pm-vol input { flex: 1; min-width: 0; }
+.pm-fila { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 132px; overflow-y: auto; }
+.pm-fila:empty { display: none; }
+.pm-item { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 6px; font-size: 12px; color: var(--txt2); }
+.pm-item:hover { background: var(--hover); }
+.pm-item img { width: 40px; height: 23px; object-fit: cover; border-radius: 3px; flex-shrink: 0; background: #000; }
+.pm-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-item button { border: 0; background: none; color: var(--sub); cursor: pointer; padding: 2px; border-radius: 4px; display: none; }
+.pm-item:hover button { display: grid; }
+.pm-item button:hover { color: var(--verm); }
+.pm-add { display: flex; gap: 6px; }
+.pm-add input { padding: 7px 10px; font-size: 12.5px; border-radius: 8px; }
+.pm-add .pm-btn { width: 34px; height: 34px; }
+
 .painel-voz { display: flex; align-items: center; gap: 2px; padding: 10px 8px 10px 12px; border-top: 1px solid var(--linha); background: #101216; }
 .pv-info { flex: 1; min-width: 0; }
 .pv-status { display: flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 700; font-size: 13px; }

@@ -39,6 +39,12 @@ Depois, no Supabase, em **Authentication → URL Configuration**, coloque o ende
 - Em cada tela: volume, destacar, tela cheia (ou clique duplo).
 - **Perfil**: clique no seu nome (canto de baixo) ou na engrenagem. No cartão dá pra trocar foto, apelido e cor, ou sair da conta.
 
+## Música na call
+No canal de voz aparece o painel **Música na call**: cole um link do YouTube e ele entra na fila.
+Todo mundo da call pode tocar, pausar, pular, arrastar a barra e tirar da fila. Ninguém transmite o som:
+cada pessoa toca o vídeo no próprio player do YouTube e o Orbyt mantém todos no mesmo ponto.
+O volume da música é só seu (e ensurdecer cala a música também).
+
 ## App para Windows (.exe)
 O app desktop fica na pasta `desktop/` (Electron). Ele abre o site publicado na Vercel, então
 **todo push na main já chega no app**, sem gerar outro instalador. O que ele tem a mais que o navegador:
