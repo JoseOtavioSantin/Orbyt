@@ -269,7 +269,7 @@ $('btnTrocaAuth').onclick = () => trocarModoAuth(modoAuth === 'entrar' ? 'cadast
 $('btnVerSenha').onclick = () => {
   const i = $('authSenha'), ver = i.type === 'password';
   i.type = ver ? 'text' : 'password';
-  $('btnVerSenha').innerHTML = ic(ver ? 'eyeOff' : 'eye', 17);
+  $('btnVerSenha').innerHTML = ic(ver ? 'eye' : 'eyeOff', 17); // o ícone mostra o estado: olho aberto = senha visível
   $('btnVerSenha').title = ver ? 'Esconder senha' : 'Mostrar senha';
 };
 
