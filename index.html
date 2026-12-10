@@ -214,9 +214,11 @@
 <!-- Volume de uma pessoa -->
 <div id="popVol" class="pop-vol" hidden>
   <div class="pop-vol-topo"><span id="popVolAvatar"></span><b id="popVolNome"></b></div>
-  <label class="pop-vol-rotulo" for="popVolRange">Volume da voz <span id="popVolValor"></span></label>
-  <input type="range" id="popVolRange" min="0" max="100" step="1">
-  <button class="pop-vol-reset" id="popVolReset">Voltar ao padrão</button>
+  <label class="pop-vol-rotulo" for="popVolRange">Volume do usuário <span id="popVolValor"></span></label>
+  <input type="range" id="popVolRange" min="0" max="200" step="1">
+  <div class="pop-vol-marcas"><span>0%</span><span>100%</span><span>200%</span></div>
+  <label class="pop-vol-check"><span>Silenciar</span><input type="checkbox" id="popVolMudo"></label>
+  <button class="pop-vol-reset" id="popVolReset">Redefinir volume</button>
 </div>
 
 <!-- Dica ao passar o mouse -->

@@ -33,7 +33,9 @@ let ultimaMsg = null;       // pra agrupar mensagens seguidas da mesma pessoa
 let chatLateral = guardado.ler('chatLateral', true) && !matchMedia('(max-width: 1100px)').matches;
 let volumeGeral = guardado.ler('volumeGeral', 1);
 let volumeAntesDeMutar = 1;
-const volumes = guardado.ler('volumes', {});         // volume da voz de cada pessoa (0–1)
+const volumes = guardado.ler('volumes', {});         // volume da voz de cada pessoa (0–2, 1 = 100%)
+const mutados = new Set(guardado.ler('mutados', [])); // pessoas que eu silenciei
+const ganhos = new Map();                            // id → { src, g } (permite passar de 100%)
 const volumesTela = guardado.ler('volumesTela', {}); // volume do áudio da tela de cada pessoa (0–1)
 const telasMudas = new Set();
 
@@ -740,6 +742,7 @@ async function entrarNaVoz(id) {
   if (vozId) sairDaVoz({ navegar: false, publicar: false });
   vozId = id;
   focoId = null;
+  try { if (!audioCtx) audioCtx = new AudioContext(); audioCtx.resume(); } catch {}
   if (!micMutado && !surdo) await ligarMic();
   if (vozId !== id) return;
   bip('entrar');
@@ -931,6 +934,7 @@ function fecharPeer(id) {
   if (p) { try { p.pc.close(); } catch {} peers.delete(id); }
   streamsRemotos.delete(id);
   analisadores.delete(id);
+  desligarGanho(id);
   document.getElementById('aud-' + id)?.remove();
   if (focoId === id) focoId = null;
 }
@@ -1094,8 +1098,11 @@ $('btnVolGeral').onclick = () => {
 // Aplica volume geral × volume de cada pessoa em todos os áudios e telas
 function aplicarVolumes() {
   document.querySelectorAll('#audios audio').forEach(el => {
-    el.volume = Math.min(1, (volumes[el.dataset.id] ?? 1) * volumeGeral);
-    el.muted = surdo;
+    const id = el.dataset.id;
+    const alvo = surdo || mutados.has(id) ? 0 : (volumes[id] ?? 1) * volumeGeral;
+    const n = ganhos.get(id);
+    if (n) { el.muted = true; n.g.gain.value = alvo; }        // som sai pelo ganho (até 200%)
+    else { el.muted = alvo === 0; el.volume = Math.min(1, alvo); }
   });
   document.querySelectorAll('#telas .tile:not(.minha)').forEach(t => {
     const v = t.querySelector('video'), id = t.dataset.id;
@@ -1114,15 +1121,23 @@ function abrirVolume(ancora, id) {
   av.id = 'popVolAvatar';
   $('popVolAvatar').replaceWith(av);
   $('popVolNome').textContent = m.apelido;
-  const r = $('popVolRange');
+  const r = $('popVolRange'), mudo = $('popVolMudo');
   const mostrar = () => { pintarRange(r); $('popVolValor').textContent = r.value + '%'; };
   r.value = Math.round((volumes[id] ?? 1) * 100);
+  mudo.checked = mutados.has(id);
   mostrar();
   r.oninput = () => {
     volumes[id] = r.value / 100;
     guardado.salvar('volumes', volumes);
     mostrar();
     aplicarVolumes();
+  };
+  mudo.onchange = () => {
+    if (mudo.checked) mutados.add(id); else mutados.delete(id);
+    guardado.salvar('mutados', [...mutados]);
+    aplicarVolumes();
+    renderCanais();
+    renderParticipantes();
   };
   $('popVolReset').onclick = () => { r.value = 100; r.oninput(); };
   posicionar($('popVol'), ancora);
@@ -1151,6 +1166,24 @@ setInterval(() => {
 }, 150);
 
 /* ---------- áudio do microfone das pessoas do canal ---------- */
+// A voz passa por um GainNode, o que deixa aumentar até 200%.
+// O <audio> continua ligado (mudo) porque o Chrome só entrega o áudio WebRTC ao WebAudio assim.
+function conectarGanho(id, s) {
+  desligarGanho(id);
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    const src = audioCtx.createMediaStreamSource(s), g = audioCtx.createGain();
+    src.connect(g).connect(audioCtx.destination);
+    ganhos.set(id, { src, g });
+  } catch {}
+}
+function desligarGanho(id) {
+  const n = ganhos.get(id);
+  if (!n) return;
+  try { n.src.disconnect(); n.g.disconnect(); } catch {}
+  ganhos.delete(id);
+}
+
 function renderAudios() {
   const caixa = $('audios');
   const ativos = new Set();
@@ -1167,10 +1200,10 @@ function renderAudios() {
       el.autoplay = true;
       caixa.appendChild(el);
     }
-    if (el.srcObject !== s) { el.srcObject = s; el.play().catch(() => {}); }
+    if (el.srcObject !== s) { el.srcObject = s; el.muted = true; el.play().catch(() => {}); conectarGanho(id, s); }
     monitorarFala(id, s);
   });
-  [...caixa.children].forEach(el => !ativos.has(el.id) && el.remove());
+  [...caixa.children].forEach(el => { if (!ativos.has(el.id)) { desligarGanho(el.dataset.id); el.remove(); } });
   aplicarVolumes();
 }
 
@@ -1224,8 +1257,9 @@ function renderPalco() {
   aplicarVolumes();
 }
 
-function iconesEstado(m) {
+function iconesEstado(m, id) {
   const box = elem('span', 'estado-icones');
+  if (id && mutados.has(id)) box.insertAdjacentHTML('beforeend', `<span class="mudo-local" title="Silenciado por você">${ic('volumeX', 14)}</span>`);
   if (m.tela) { const t = elem('span', 'tag-ao-vivo', 'AO VIVO'); t.title = 'Compartilhando a tela'; box.appendChild(t); }
   if (m.surdo) box.insertAdjacentHTML('beforeend', `<span class="off" title="Ensurdecido">${ic('headphonesOff', 14)}</span>`);
   else if (!m.micOn) box.insertAdjacentHTML('beforeend', `<span class="off" title="Microfone desligado">${ic('micOff', 14)}</span>`);
@@ -1239,11 +1273,12 @@ function renderParticipantes() {
   for (const [id, m, souEu] of lista) {
     const card = elem('div', 'card-part' + (souEu ? '' : ' clicavel'));
     card.dataset.av = id;
-    card.append(criarAvatar(id, m.apelido, m.cor), elem('span', 'nome', souEu ? `${m.apelido} (você)` : m.apelido), iconesEstado(m));
+    card.append(criarAvatar(id, m.apelido, m.cor), elem('span', 'nome', souEu ? `${m.apelido} (você)` : m.apelido), iconesEstado(m, souEu ? null : id));
     if (!souEu) {
       card.dataset.abre = 'popVol';
       card.title = 'Ajustar volume';
       card.onclick = () => abrirVolume(card, id);
+      card.oncontextmenu = e => { e.preventDefault(); abrirVolume(card, id); };
     }
     caixa.appendChild(card);
   }
@@ -1408,11 +1443,12 @@ function renderCanais() {
         const ul = elem('div', 'voz-usuarios');
         for (const [id, m, souEu] of pessoas) {
           const u = elem(souEu ? 'div' : 'button', 'voz-usuario' + (souEu ? '' : ' clicavel'));
-          u.append(criarAvatar(id, m.apelido, m.cor, 22), elem('span', 'nome', m.apelido), iconesEstado(m));
+          u.append(criarAvatar(id, m.apelido, m.cor, 22), elem('span', 'nome', m.apelido), iconesEstado(m, souEu ? null : id));
           if (!souEu) {
             u.dataset.abre = 'popVol';
             u.title = 'Ajustar volume de ' + m.apelido;
             u.onclick = () => abrirVolume(u, id);
+            u.oncontextmenu = e => { e.preventDefault(); abrirVolume(u, id); };
           }
           ul.appendChild(u);
         }

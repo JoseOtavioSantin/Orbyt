@@ -411,6 +411,18 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .pop-vol-topo { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .pop-vol-rotulo { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--sub); }
 .pop-vol-rotulo span { color: var(--txt2); font-variant-numeric: tabular-nums; }
+.pop-vol-marcas { display: flex; justify-content: space-between; font-size: 10px; color: var(--sub); margin-top: -4px; }
+.pop-vol-check {
+  display: flex; align-items: center; justify-content: space-between; padding: 8px 2px 2px;
+  border-top: 1px solid var(--linha2); font-size: 13px; font-weight: 500; color: var(--txt2); cursor: pointer;
+}
+.pop-vol-check input {
+  appearance: none; -webkit-appearance: none; width: 18px; height: 18px; padding: 0; margin: 0; border-radius: 4px;
+  border: 1px solid #ffffff40; background: transparent; cursor: pointer; display: grid; place-items: center;
+}
+.pop-vol-check input:checked { background: var(--acc); border-color: var(--acc); }
+.pop-vol-check input:checked::after { content: ''; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+.estado-icones .mudo-local { color: var(--sub); }
 .pop-vol-reset { align-self: flex-start; border: 0; background: none; color: var(--sub); font-size: 12px; cursor: pointer; padding: 0; }
 .pop-vol-reset:hover { color: var(--txt); text-decoration: underline; }
 
