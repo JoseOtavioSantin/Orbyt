@@ -190,7 +190,7 @@ function abrirMenu(ancora, itens, opcoes) {
   posicionar(m, ancora, opcoes);
 }
 
-function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) $(id).hidden = true; }
+function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) $(id).hidden = true; try { pararTesteVoz(); } catch {} }
 document.addEventListener('mousedown', e => {
   if (e.target.closest('.modal')) return; // confirmação aberta por cima de um card
   for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) {
@@ -1968,16 +1968,27 @@ document.addEventListener('keydown', e => {
    "navegador": supressão padrão do Chrome/Edge (leve)
    "off": som cru do microfone */
 let modoRuido = guardado.ler('ruido', 'ia');
-let micBruto = null;        // stream original do microfone (o micStream é o já tratado)
+let micBruto = null;        // stream original do microfone
+let micProc = null;         // stream já tratado (ruído/efeito). O micStream é um "envelope" com id fixo
+                            // durante a call: trocar tratamento/efeito só troca a faixa dentro dele.
 let micTratamento = null;   // nós de áudio do tratamento (pra desmontar depois)
 let ctxRuido = null;        // AudioContext a 48 kHz (o RNNoise exige essa taxa)
 let rnnoisePronto = null;   // Promise com o binário wasm carregado
+
+let efeitoVoz = guardado.ler('efeitoVoz', 'normal');
+let efeitosPronto = null;   // Promise do worklet de tom (efeitos-voz.js)
+
+// Um AudioContext só pro microfone, a 48 kHz (o RNNoise exige essa taxa)
+function garantirCtxMic() {
+  if (!ctxRuido) ctxRuido = new AudioContext({ sampleRate: 48000 });
+  return ctxRuido;
+}
 
 function carregarRnnoise() {
   if (!rnnoisePronto) {
     rnnoisePronto = (async () => {
       const lib = await import('./vendor/ruido/index.js');
-      ctxRuido = new AudioContext({ sampleRate: 48000 });
+      garantirCtxMic();
       const [wasm] = await Promise.all([
         lib.loadRnnoise({ url: 'vendor/ruido/rnnoise.wasm', simdUrl: 'vendor/ruido/rnnoise_simd.wasm' }),
         ctxRuido.audioWorklet.addModule('vendor/ruido/rnnoiseWorklet.js'),
@@ -1989,8 +2000,71 @@ function carregarRnnoise() {
   return rnnoisePronto;
 }
 
-// Abre o microfone já com o tratamento escolhido. Devolve { stream, bruto, nos }.
-async function abrirMicrofone(modo) {
+/* ---------- efeitos de voz (modificador) ---------- */
+// Monta a cadeia do efeito depois da supressão de ruído e devolve o último nó
+async function montarEfeito(ctx, entrada, efeito, extras) {
+  const g = v => { const n = ctx.createGain(); n.gain.value = v; return n; };
+  const filtro = (tipo, freq, q = 0.7) => { const f = ctx.createBiquadFilter(); f.type = tipo; f.frequency.value = freq; f.Q.value = q; return f; };
+  const tom = async valor => {
+    if (!efeitosPronto) efeitosPronto = ctx.audioWorklet.addModule('efeitos-voz.js').catch(e => { efeitosPronto = null; throw e; });
+    await efeitosPronto;
+    return new AudioWorkletNode(ctx, 'orbyt-tom', { outputChannelCount: [1], parameterData: { tom: valor } });
+  };
+
+  if (efeito === 'esquilo') {
+    const t = await tom(1.6);
+    return entrada.connect(t).connect(filtro('highpass', 180)).connect(g(1.1));
+  }
+  if (efeito === 'monstro') {
+    const t = await tom(0.66);
+    const corpo = filtro('lowshelf', 220); corpo.gain.value = 6;
+    return entrada.connect(t).connect(corpo).connect(filtro('lowpass', 3800)).connect(g(1.25));
+  }
+  if (efeito === 'robo') {
+    // modulação em anel (o "metal") + pente de atraso curto (ressonância de lata)
+    const anel = g(0);
+    const osc = ctx.createOscillator();
+    osc.type = 'sine'; osc.frequency.value = 50;
+    osc.connect(anel.gain); osc.start();
+    extras.push(osc);
+    const atraso = ctx.createDelay(0.05); atraso.delayTime.value = 0.007;
+    const volta = g(0.45);
+    const mix = g(1.6);
+    entrada.connect(anel);
+    anel.connect(mix);
+    anel.connect(atraso); atraso.connect(volta); volta.connect(atraso); atraso.connect(mix);
+    return mix;
+  }
+  if (efeito === 'radio') {
+    const curva = new Float32Array(1024);
+    for (let i = 0; i < curva.length; i++) { const x = i / 512 - 1; curva[i] = Math.tanh(4 * x) / Math.tanh(4); }
+    const dist = ctx.createWaveShaper(); dist.curve = curva; dist.oversample = '2x';
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -30; comp.ratio.value = 8;
+    return entrada.connect(filtro('highpass', 500, 1)).connect(filtro('lowpass', 2700, 1)).connect(g(2.2)).connect(dist).connect(comp).connect(g(0.9));
+  }
+  if (efeito === 'eco') {
+    const mix = g(1);
+    const atraso = ctx.createDelay(1); atraso.delayTime.value = 0.26;
+    const volta = g(0.4);
+    const abafa = filtro('lowpass', 2800);
+    entrada.connect(mix);
+    entrada.connect(atraso); atraso.connect(abafa); abafa.connect(volta); volta.connect(atraso); abafa.connect(g(0.55)).connect(mix);
+    return mix;
+  }
+  return entrada;
+}
+
+function desmontarMic(nos) {
+  if (!nos) return;
+  try { nos.fonte?.disconnect(); } catch {}
+  try { nos.rnn?.disconnect(); nos.rnn?.destroy(); } catch {}
+  for (const x of nos.extras || []) { try { x.stop?.(); x.disconnect(); } catch {} }
+  try { nos.fim?.disconnect(); } catch {}
+}
+
+// Abre o microfone já com o tratamento e o efeito escolhidos. Devolve { stream, bruto, nos }.
+async function abrirMicrofone(modo, efeito = efeitoVoz) {
+  const fx = efeito !== 'normal' && 'audioWorklet' in AudioContext.prototype;
   const ia = modo === 'ia' && 'audioWorklet' in AudioContext.prototype;
   const bruto = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -2001,34 +2075,46 @@ async function abrirMicrofone(modo) {
       channelCount: 1,
     },
   });
-  if (!ia) return { stream: bruto, bruto, nos: null };
-  try {
-    const { lib, wasm } = await carregarRnnoise();
-    await ctxRuido.resume();
-    const fonte = ctxRuido.createMediaStreamSource(bruto);
-    const rnn = new lib.RnnoiseWorkletNode(ctxRuido, { wasmBinary: wasm, maxChannels: 1 });
-    // filtro passa-alta: corta ronco grave (mesa batendo, vento, motor)
-    const grave = ctxRuido.createBiquadFilter();
-    grave.type = 'highpass';
-    grave.frequency.value = 80;
-    const saida = ctxRuido.createMediaStreamDestination();
-    fonte.connect(grave).connect(rnn).connect(saida);
-    return { stream: saida.stream, bruto, nos: { fonte, rnn, grave, saida } };
-  } catch (e) {
-    console.warn('RNNoise indisponível, usando o som do navegador', e);
-    toast('Supressão de ruído por IA não funcionou neste aparelho. Usando a do navegador.', 4500);
-    bruto.getTracks().forEach(t => t.stop());
-    return abrirMicrofone('navegador');
+  if (!ia && !fx) return { stream: bruto, bruto, nos: null };
+  const ctx = garantirCtxMic();
+  await ctx.resume();
+  const nos = { extras: [] };
+  nos.fonte = ctx.createMediaStreamSource(bruto);
+  // filtro passa-alta: corta ronco grave (mesa batendo, vento, motor)
+  const grave = ctx.createBiquadFilter();
+  grave.type = 'highpass';
+  grave.frequency.value = 80;
+  let ponto = nos.fonte.connect(grave);
+  if (ia) {
+    try {
+      const { lib, wasm } = await carregarRnnoise();
+      nos.rnn = new lib.RnnoiseWorkletNode(ctx, { wasmBinary: wasm, maxChannels: 1 });
+      ponto = ponto.connect(nos.rnn);
+    } catch (e) {
+      console.warn('RNNoise indisponível, usando o som do navegador', e);
+      toast('Supressão de ruído por IA não funcionou neste aparelho. Usando a do navegador.', 4500);
+      bruto.getTracks().forEach(t => t.stop());
+      desmontarMic(nos);
+      return abrirMicrofone('navegador', efeito);
+    }
   }
+  if (fx) {
+    try { ponto = await montarEfeito(ctx, ponto, efeito, nos.extras); }
+    catch (e) { console.warn('efeito de voz', e); toast('Esse efeito de voz não funcionou neste aparelho.', 3500); }
+  }
+  nos.fim = ponto;
+  const saida = ctx.createMediaStreamDestination();
+  ponto.connect(saida);
+  return { stream: saida.stream, bruto, nos };
 }
 
 function fecharMicrofone() {
   micStream?.getTracks().forEach(t => t.stop());
+  micProc?.getTracks().forEach(t => t.stop());
   micBruto?.getTracks().forEach(t => t.stop());
-  if (micTratamento) {
-    try { micTratamento.fonte.disconnect(); micTratamento.rnn.disconnect(); micTratamento.rnn.destroy(); } catch {}
-  }
-  micStream = micBruto = micTratamento = null;
+  desmontarMic(micTratamento);
+  micStream = micProc = micBruto = micTratamento = null;
+  pararTesteVoz();
 }
 
 async function ligarMic() {
@@ -2042,26 +2128,45 @@ async function ligarMic() {
   }
   if (!vozId || micStream) {
     m.stream.getTracks().forEach(t => t.stop()); m.bruto.getTracks().forEach(t => t.stop());
-    if (m.nos) try { m.nos.rnn.destroy(); } catch {}
+    desmontarMic(m.nos);
     return !!micStream;
   }
-  micStream = m.stream; micBruto = m.bruto; micTratamento = m.nos;
+  micProc = m.stream; micBruto = m.bruto; micTratamento = m.nos;
+  micStream = new MediaStream(m.stream.getAudioTracks());
   micStream.getAudioTracks().forEach(t => (t.enabled = !micMutado && !surdo));
   peers.forEach(adicionarTracksLocais);
   monitorarFala(eu.id, micStream);
   return true;
 }
 
-// Troca o tratamento no meio da chamada sem derrubar ninguém (replaceTrack nas conexões)
 async function mudarRuido(modo) {
   modoRuido = modo;
   guardado.salvar('ruido', modo);
   renderRuido();
+  await reabrirMic();
+  toast(modo === 'ia' ? 'Supressão de ruído por IA ligada.' : modo === 'navegador' ? 'Supressão padrão do navegador.' : 'Supressão de ruído desligada.', 2200);
+}
+
+const NOMES_EFEITO = { normal: 'Voz normal', robo: 'Robô', esquilo: 'Esquilo', monstro: 'Monstro', radio: 'Rádio', eco: 'Eco' };
+async function mudarEfeito(efeito) {
+  efeitoVoz = efeito;
+  guardado.salvar('efeitoVoz', efeito);
+  renderEfeitos();
+  await reabrirMic();
+  if (testeVoz) iniciarTesteVoz(); // o teste passa a usar o efeito novo
+  toast(efeito === 'normal' ? 'Efeito de voz desligado.' : `Efeito de voz: ${NOMES_EFEITO[efeito]}. Todo mundo da call ouve assim.`, 2500);
+}
+
+// Reabre o microfone com o tratamento/efeito atual e troca na chamada sem derrubar ninguém (replaceTrack)
+let reabrindo = 0;
+async function reabrirMic() {
   if (!micStream) return;
+  const minha = ++reabrindo;
   let m;
-  try { m = await abrirMicrofone(modo); } catch { return toast('Não deu pra reabrir o microfone.'); }
-  if (!vozId || modoRuido !== modo) {
+  try { m = await abrirMicrofone(modoRuido, efeitoVoz); } catch { return toast('Não deu pra reabrir o microfone.'); }
+  if (!vozId || !micStream || minha !== reabrindo) {
     m.stream.getTracks().forEach(t => t.stop()); m.bruto.getTracks().forEach(t => t.stop());
+    desmontarMic(m.nos);
     return;
   }
   const velho = micStream.getAudioTracks()[0];
@@ -2074,14 +2179,61 @@ async function mudarRuido(modo) {
     p.senders.delete(velho);
     p.senders.set(novo, sender);
   }
-  const antigo = { s: micStream, b: micBruto, n: micTratamento };
-  micStream = m.stream; micBruto = m.bruto; micTratamento = m.nos;
-  antigo.s.getTracks().forEach(t => t.stop());
-  if (antigo.b !== antigo.s) antigo.b.getTracks().forEach(t => t.stop());
-  if (antigo.n) try { antigo.n.fonte.disconnect(); antigo.n.rnn.disconnect(); antigo.n.rnn.destroy(); } catch {}
-  monitorarFala(eu.id, micStream);
-  toast(modo === 'ia' ? 'Supressão de ruído por IA ligada.' : modo === 'navegador' ? 'Supressão padrão do navegador.' : 'Supressão de ruído desligada.', 2200);
+  const antigo = { p: micProc, b: micBruto, n: micTratamento };
+  micStream.removeTrack(velho);
+  micStream.addTrack(novo);        // o id do micStream não muda: os outros continuam achando seu áudio
+  micProc = m.stream; micBruto = m.bruto; micTratamento = m.nos;
+  velho.stop();
+  antigo.p?.getTracks().forEach(t => t.stop());
+  if (antigo.b && antigo.b !== antigo.p) antigo.b.getTracks().forEach(t => t.stop());
+  desmontarMic(antigo.n);
+  analisadores.delete(eu.id); // o indicador de fala passa a escutar a faixa nova
+  monitorarFala(eu.id, new MediaStream([novo]));
 }
+
+/* ---------- testar o efeito: toca a própria voz no fone ---------- */
+let testeVoz = null; // { mic (se abriu só pro teste), ganho }
+async function iniciarTesteVoz() {
+  pararTesteVoz(true);
+  const ctx = garantirCtxMic();
+  let mic = null, fim = micTratamento?.fim;
+  if (!fim) {
+    // fora da call (ou sem tratamento): abre o microfone só pro teste
+    try { mic = await abrirMicrofone(modoRuido, efeitoVoz); } catch { return toast('Sem permissão pra usar o microfone.'); }
+    fim = mic.nos?.fim || ctx.createMediaStreamSource(mic.stream);
+  }
+  await ctx.resume();
+  const ganho = ctx.createGain();
+  ganho.gain.value = 0.9;
+  fim.connect(ganho).connect(ctx.destination);
+  testeVoz = { mic, ganho, fim, timer: setTimeout(() => pararTesteVoz(), 30000) };
+  $('pcTestarVoz').textContent = 'Parar teste';
+  $('pcTestarVoz').classList.add('ativo');
+}
+function pararTesteVoz(silencioso) {
+  if (!testeVoz) return;
+  clearTimeout(testeVoz.timer);
+  try { testeVoz.fim.disconnect(testeVoz.ganho); } catch {}
+  try { testeVoz.ganho.disconnect(); } catch {}
+  if (testeVoz.mic) {
+    testeVoz.mic.stream.getTracks().forEach(t => t.stop());
+    testeVoz.mic.bruto.getTracks().forEach(t => t.stop());
+    desmontarMic(testeVoz.mic.nos);
+  }
+  testeVoz = null;
+  if (!silencioso) { $('pcTestarVoz').textContent = 'Testar'; $('pcTestarVoz').classList.remove('ativo'); }
+}
+$('pcTestarVoz').onclick = () => {
+  if (testeVoz) return pararTesteVoz();
+  toast('Use fone de ouvido: você vai ouvir a própria voz com o efeito (30 s).', 3500);
+  iniciarTesteVoz();
+};
+
+function renderEfeitos() {
+  document.querySelectorAll('[data-efeito]').forEach(b => b.classList.toggle('sel', b.dataset.efeito === efeitoVoz));
+}
+document.querySelectorAll('[data-efeito]').forEach(b => (b.onclick = () => b.dataset.efeito !== efeitoVoz && mudarEfeito(b.dataset.efeito)));
+renderEfeitos();
 
 function renderRuido() {
   document.querySelectorAll('[data-ruido]').forEach(b => b.classList.toggle('sel', b.dataset.ruido === modoRuido));

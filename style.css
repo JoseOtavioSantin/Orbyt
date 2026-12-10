@@ -662,6 +662,18 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .pc-cor:hover { transform: scale(1.12); }
 .pc-cor.sel { box-shadow: 0 0 0 2px #0c0d11, 0 0 0 4px #fff; }
 .pc-botoes { display: flex; gap: 6px; }
+.pc-rotulo-linha { display: flex; align-items: center; justify-content: space-between; }
+.pc-rotulo-linha .link { font-size: 11.5px; text-transform: none; letter-spacing: 0; }
+.pc-rotulo-linha .link.ativo { color: var(--verm); }
+.pc-efeitos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.pc-efeitos button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 4px; border-radius: 8px;
+  background: var(--elev); border: 1px solid transparent; color: var(--txt2); cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+}
+.pc-efeitos button span { font-size: 18px; line-height: 1.2; }
+.pc-efeitos button:hover { background: #22262e; }
+.pc-efeitos button.sel { border-color: #8e6bff; background: #8e6bff22; color: var(--txt); }
+.perfil-card { max-height: calc(100vh - 16px); overflow-y: auto; }
 .pc-ruido { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .pc-ruido button {
   display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 8px 9px; border-radius: 8px;
