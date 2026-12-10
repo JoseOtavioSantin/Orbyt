@@ -1112,6 +1112,7 @@ $('btnTela').onclick = $('pvTela').onclick = () => (telaStream ? pararTela(true)
 
 async function compartilharTela() {
   if (!vozId) return toast('Entre num canal de voz pra compartilhar a tela.');
+  seletorCancelado = false;
   const q = qualidadeAtual();
   try {
     const s = await navigator.mediaDevices.getDisplayMedia({
@@ -1128,12 +1129,14 @@ async function compartilharTela() {
 
     telaStream = s;
     peers.forEach(p => { adicionarTracksLocais(p); aplicarQualidade(p); });
-    if (!s.getAudioTracks().length) toast('Compartilhando sem áudio. Pra ter som, escolha "Tela inteira" e marque "Compartilhar áudio do sistema".', 5000);
+    if (!s.getAudioTracks().length && !seletorSemSom) toast(desktop
+      ? 'Compartilhando sem áudio. Pra ter som, ligue "Compartilhar o som do PC".'
+      : 'Compartilhando sem áudio. Pra ter som, escolha "Tela inteira" e marque "Compartilhar áudio do sistema".', 5000);
     atualizarBotoes();
     renderTudo();
     await publicarPresenca();
   } catch (e) {
-    if (e.name !== 'NotAllowedError') toast('Não foi possível compartilhar: ' + e.message);
+    if (e.name !== 'NotAllowedError' && !seletorCancelado) toast('Não foi possível compartilhar: ' + e.message);
   }
 }
 
@@ -1163,6 +1166,77 @@ $('selQualidade').onchange = async () => {
   peers.forEach(aplicarQualidade);
   toast('Qualidade: ' + q.label);
 };
+
+/* =====================================================================
+   APP DESKTOP (Orbyt para Windows): seletor de tela próprio e atalhos globais
+   ===================================================================== */
+const desktop = window.orbytDesktop || null;
+let seletorCancelado = false;   // o usuário fechou o seletor (não mostra erro)
+let seletorSemSom = false;      // escolheu compartilhar sem o som do PC
+let stFontes = [], stAba = 'tela', stEscolha = null, stRespondido = true;
+
+if (desktop) {
+  document.documentElement.classList.add('desktop');
+  desktop.aoEscolherTela(abrirSeletorTela);
+  desktop.aoAtalho(qual => {
+    if (!comunidade) return;
+    if (qual === 'mic') alternarMic();
+    if (qual === 'surdo') alternarSurdo();
+  });
+}
+
+function abrirSeletorTela(fontes) {
+  if (!stRespondido) responderSeletor(false); // pedido anterior perdido
+  stFontes = fontes || [];
+  stEscolha = null;
+  stRespondido = false;
+  stAba = 'tela';
+  $('stAudio').checked = true;
+  renderSeletor();
+  $('seletorTela').showModal();
+}
+
+function renderSeletor() {
+  document.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('ativa', b.dataset.st === stAba));
+  const grade = $('stGrade');
+  grade.innerHTML = '';
+  const lista = stFontes.filter(f => f.tipo === stAba);
+  if (!lista.length) grade.appendChild(elem('p', 'st-vazio', stAba === 'tela' ? 'Nenhuma tela encontrada.' : 'Nenhuma janela aberta.'));
+  lista.forEach((f, i) => {
+    const item = elem('button', 'st-item' + (f.id === stEscolha ? ' sel' : ''));
+    const thumb = elem('div', 'st-thumb');
+    if (f.miniatura?.startsWith('data:image/')) thumb.style.backgroundImage = `url("${f.miniatura}")`;
+    else thumb.innerHTML = ic(f.tipo === 'tela' ? 'monitor' : 'appWindow', 32);
+    const nome = elem('div', 'st-nome');
+    if (f.icone?.startsWith('data:image/')) { const im = document.createElement('img'); im.src = f.icone; im.alt = ''; nome.appendChild(im); }
+    nome.appendChild(elem('span', '', f.tipo === 'tela' && stFontes.filter(x => x.tipo === 'tela').length > 1 ? `Tela ${i + 1}` : f.nome));
+    item.append(thumb, nome);
+    item.title = f.nome;
+    item.onclick = () => { stEscolha = f.id; renderSeletor(); };
+    item.ondblclick = () => { stEscolha = f.id; responderSeletor(true); };
+    grade.appendChild(item);
+  });
+  $('stOk').disabled = !stEscolha;
+}
+
+function responderSeletor(ok) {
+  if (stRespondido) return;
+  stRespondido = true;
+  const escolha = ok && stEscolha ? { id: stEscolha, audio: $('stAudio').checked } : null;
+  seletorCancelado = !escolha;
+  seletorSemSom = !!escolha && !escolha.audio;
+  desktop.responderTela(escolha);
+  if ($('seletorTela').open) $('seletorTela').close();
+}
+
+document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => {
+  stAba = b.dataset.st;
+  $('stAudio').checked = stAba === 'tela'; // som do PC faz mais sentido com a tela inteira
+  renderSeletor();
+});
+$('stOk').onclick = () => responderSeletor(true);
+$('stCancelar').onclick = $('stFechar').onclick = () => responderSeletor(false);
+$('seletorTela').addEventListener('close', () => responderSeletor(false)); // Esc
 
 /* =====================================================================
    MICROFONE, ENSURDECER E VOLUME

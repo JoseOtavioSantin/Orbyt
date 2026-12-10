@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src file: data:">
+<title>Orbyt</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; place-items: center; background: #0b0c0f; color: #eceef2;
+    font-family: Inter, 'Segoe UI', system-ui, sans-serif; text-align: center;
+  }
+  img { width: 88px; height: 88px; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { color: #7e8594; margin: 0 0 22px; font-size: 14px; }
+  button {
+    border: 0; border-radius: 8px; padding: 10px 20px; font: inherit; font-weight: 600;
+    background: #5a7cff; color: #fff; cursor: pointer;
+  }
+  button:hover { background: #4a6cf0; }
+</style>
+</head>
+<body>
+  <div>
+    <img src="build/icon.png" alt="">
+    <h1>Sem conexão</h1>
+    <p>Não deu pra falar com o Orbyt. Confira sua internet e tente de novo.</p>
+    <button id="tentar">Tentar de novo</button>
+  </div>
+<script>
+  const url = new URLSearchParams(location.search).get('url');
+  const tentar = () => { if (url && /^https:\/\//.test(url)) location.href = url; };
+  document.getElementById('tentar').onclick = tentar;
+  addEventListener('online', tentar);
+</script>
+</body>
+</html>

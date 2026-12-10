@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tela Compartilhada</title>
+<title>Orbyt</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b0c0f">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -13,8 +15,8 @@
 <!-- ============ LOGIN ============ -->
 <section id="telaLogin" class="login-fundo" hidden>
   <div class="login">
-    <div class="logo"><i data-ic="logo" data-tam="30"></i></div>
-    <h1>Tela Compartilhada</h1>
+    <img class="logo" src="assets/logo.svg" alt="">
+    <h1>Orbyt</h1>
     <p class="sub">Comunidades com chat, voz e compartilhamento de tela.</p>
 
     <div class="abas">
@@ -46,7 +48,7 @@
 
   <!-- Coluna 1: comunidades -->
   <nav class="rail">
-    <button class="rail-btn inicio" id="btnInicio" data-tip="Início" data-lado="direita"><i data-ic="logo" data-tam="24"></i></button>
+    <button class="rail-btn inicio" id="btnInicio" data-tip="Início" data-lado="direita"><img src="assets/logo.svg" alt="Orbyt"></button>
     <div class="rail-sep"></div>
     <div id="railComs" class="rail-coms"></div>
     <button class="rail-btn acao" id="btnNovaCom" data-tip="Criar comunidade" data-lado="direita"><i data-ic="plus" data-tam="22"></i></button>
@@ -131,7 +133,7 @@
     <div class="corpo">
       <!-- Sem comunidade aberta -->
       <section id="view-inicio" class="boas-vindas">
-        <div class="bv-icone"><i data-ic="logo" data-tam="40"></i></div>
+        <img class="bv-logo" src="assets/logo.svg" alt="">
         <h2>E aí, <span id="bvNome"></span>!</h2>
         <p class="sub">Crie uma comunidade pra galera ou entre com o código que te mandaram.</p>
         <div class="bv-acoes">
@@ -263,6 +265,26 @@
       <button type="submit" class="btn primario" id="modalOk">OK</button>
     </div>
   </form>
+</dialog>
+
+<!-- Seletor de tela do app desktop -->
+<dialog id="seletorTela" class="seletor">
+  <div class="st-topo">
+    <h3>Compartilhar tela</h3>
+    <button class="icone-btn" id="stFechar" title="Fechar"><i data-ic="x"></i></button>
+  </div>
+  <div class="abas st-abas">
+    <button class="aba ativa" data-st="tela"><i data-ic="monitor" data-tam="16"></i> Telas</button>
+    <button class="aba" data-st="janela"><i data-ic="appWindow" data-tam="16"></i> Janelas</button>
+  </div>
+  <div class="st-grade" id="stGrade"></div>
+  <div class="st-rodape">
+    <label class="st-audio"><input type="checkbox" id="stAudio" checked><span>Compartilhar o som do PC</span></label>
+    <div class="st-botoes">
+      <button class="btn" id="stCancelar">Cancelar</button>
+      <button class="btn primario" id="stOk" disabled>Compartilhar</button>
+    </div>
+  </div>
 </dialog>
 
 <div id="toast" class="toast"></div>

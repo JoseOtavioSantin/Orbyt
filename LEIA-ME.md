@@ -1,4 +1,4 @@
-# Tela Compartilhada
+# Orbyt
 
 App web no estilo comunidade: cada **comunidade** tem **canais de texto** (chat salvo) e **canais de voz**
 (voz + compartilhar tela, com várias telas ao mesmo tempo).
@@ -39,6 +39,22 @@ Depois, no Supabase, em **Authentication → URL Configuration**, coloque o ende
 - Em cada tela: volume, destacar, tela cheia (ou clique duplo).
 - **Perfil**: clique no seu nome (canto de baixo) ou na engrenagem. No cartão dá pra trocar foto, apelido e cor, ou sair da conta.
 
+## App para Windows (.exe)
+O app desktop fica na pasta `desktop/` (Electron). Ele abre o site publicado na Vercel, então
+**todo push na main já chega no app**, sem gerar outro instalador. O que ele tem a mais que o navegador:
+seletor de tela próprio (com miniaturas e "Compartilhar o som do PC"), ícone na bandeja,
+atalhos globais (**Ctrl+Shift+M** microfone, **Ctrl+Shift+D** ensurdecer) e fechar no X deixa rodando.
+
+Pra gerar o instalador (precisa do Node.js):
+```
+cd desktop
+npm install
+npm run dist
+```
+O instalador sai em `desktop/dist/Orbyt Setup <versão>.exe`. Pra testar sem instalar: `npm start`.
+Se trocar o domínio na Vercel, atualize o `APP_URL` no `desktop/main.js`. O logo fica em `assets/logo.svg`
+(`npm run icones` regenera os ícones do app).
+
 ## Se alguém não conseguir ver a tela
 Acontece com internet 4G ou com CGNAT. A solução é um servidor TURN:
 adicione no `ICE_SERVERS` do `config.js` (há um exemplo comentado lá).
@@ -54,3 +70,5 @@ adicione no `ICE_SERVERS` do `config.js` (há um exemplo comentado lá).
 | `supabase.sql` | Tabelas, funções e regras de segurança do banco |
 | `atualizacao-v3.sql` | Comunidades com canais de texto e de voz |
 | `atualizacao-v4.sql` | Foto de perfil (coluna + pasta no Storage) |
+| `assets/logo.svg` | Logo do Orbyt |
+| `desktop/` | App para Windows (Electron) |
