@@ -51,7 +51,7 @@
 
   <!-- Coluna 1: comunidades -->
   <nav class="rail">
-    <button class="rail-btn inicio" id="btnInicio" data-tip="Início" data-lado="direita"><img src="assets/logo.svg" alt="Orbyt"></button>
+    <button class="rail-btn inicio" id="btnInicio" data-tip="Início" data-lado="direita" aria-label="Início"><svg class="orb-ic" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><defs><mask id="orbCorte"><rect width="24" height="24" fill="#fff"/><g transform="rotate(-24 12 12)"><path d="M22.6 12A10.6 3.2 0 0 1 1.4 12" stroke="#000" stroke-width="3.3"/></g></mask></defs><g transform="rotate(-24 12 12)"><path d="M1.4 12A10.6 3.2 0 0 1 22.6 12" stroke="#fff" stroke-opacity=".55" stroke-width="1.7"/></g><circle cx="12" cy="12" r="6.3" fill="#fff" mask="url(#orbCorte)"/><g transform="rotate(-24 12 12)"><path d="M22.6 12A10.6 3.2 0 0 1 1.4 12" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><circle cx="6.5" cy="14.6" r="1.5" fill="#fff"/></g></svg></button>
     <div class="rail-sep"></div>
     <div id="railComs" class="rail-coms"></div>
     <button class="rail-btn acao" id="btnNovaCom" data-tip="Criar comunidade" data-lado="direita"><i data-ic="plus" data-tam="22"></i></button>
@@ -246,6 +246,35 @@
     <button class="menu-item perigo" id="pcSair"><span>Sair da conta</span><i data-ic="logout" data-tam="16"></i></button>
   </div>
 </div>
+
+<!-- Editar comunidade (foto e nome) -->
+<div id="comCard" class="perfil-card com-card" hidden>
+  <div class="pc-banner" id="ccBanner"></div>
+  <div class="pc-topo">
+    <button class="cc-icone" id="ccIconeBtn" title="Alterar foto da comunidade">
+      <span class="cc-img" id="ccImg"></span>
+      <span class="pc-avatar-over"><i data-ic="camera" data-tam="22"></i></span>
+    </button>
+  </div>
+  <div class="pc-corpo">
+    <div class="pc-nome" id="ccNomeTitulo"></div>
+    <div class="pc-status" id="ccInfo"></div>
+    <div class="pc-sep"></div>
+
+    <label class="pc-rotulo" for="ccNome">Nome da comunidade</label>
+    <div class="pc-linha">
+      <input id="ccNome" maxlength="40" autocomplete="off">
+      <button class="btn primario pc-salvar" id="ccSalvar" hidden>Salvar</button>
+    </div>
+
+    <div class="pc-rotulo">Foto da comunidade</div>
+    <div class="pc-botoes">
+      <button class="btn" id="ccFoto">Enviar foto</button>
+      <button class="btn" id="ccRemoverFoto">Remover</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="inputFotoCom" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
 
 <!-- Volume de uma pessoa -->
 <div id="popVol" class="pop-vol" hidden>

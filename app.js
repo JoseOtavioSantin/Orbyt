@@ -190,9 +190,10 @@ function abrirMenu(ancora, itens, opcoes) {
   posicionar(m, ancora, opcoes);
 }
 
-function fecharFlutuantes() { $('menu').hidden = true; $('popVol').hidden = true; $('perfilCard').hidden = true; }
+function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) $(id).hidden = true; }
 document.addEventListener('mousedown', e => {
-  for (const id of ['menu', 'popVol', 'perfilCard']) {
+  if (e.target.closest('.modal')) return; // confirmação aberta por cima de um card
+  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) {
     const el = $(id);
     if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) el.hidden = true;
   }
@@ -515,12 +516,14 @@ function renderRail() {
   rail.innerHTML = '';
   for (const s of comunidades) {
     const ativa = comunidade?.id === s.id;
-    const b = elem('button', 'rail-btn' + (ativa ? ' ativo' : ''), iniciaisCom(s.nome));
+    const foto = fotoValida(s.foto_url) ? s.foto_url : null;
+    const b = elem('button', 'rail-btn' + (ativa ? ' ativo' : '') + (foto ? ' com-foto' : ''), iniciaisCom(s.nome));
     b.dataset.tip = s.nome;
     b.dataset.lado = 'direita';
-    b.style.background = ativa ? corDe(s.id) : '';
-    b.onmouseenter = () => (b.style.background = corDe(s.id));
-    b.onmouseleave = () => (b.style.background = comunidade?.id === s.id ? corDe(s.id) : '');
+    if (foto) b.style.backgroundImage = `url("${foto}")`;
+    b.style.backgroundColor = ativa ? corDe(s.id) : '';
+    b.onmouseenter = () => (b.style.backgroundColor = corDe(s.id));
+    b.onmouseleave = () => (b.style.backgroundColor = comunidade?.id === s.id ? corDe(s.id) : '');
     if (vozCom?.id === s.id) {
       b.appendChild(elem('span', 'rail-voz'));
       b.dataset.tip = s.nome + ' · você está numa chamada aqui';
@@ -595,7 +598,7 @@ $('btnCom').onclick = () => {
       '-',
       { ic: 'hash', txt: 'Criar canal de texto', acao: () => criarCanal('texto') },
       { ic: 'volume2', txt: 'Criar canal de voz', acao: () => criarCanal('voz') },
-      { ic: 'pencil', txt: 'Renomear comunidade', acao: renomearComunidade },
+      { ic: 'pencil', txt: 'Editar comunidade', acao: abrirComCard },
     ] : []),
     '-',
     dono
@@ -612,14 +615,104 @@ async function convidar() {
 }
 $('btnConvitePainel').onclick = convidar;
 
-async function renomearComunidade() {
-  const nome = await pedirTexto({ titulo: 'Renomear comunidade', valor: comunidade.nome, max: 40, botao: 'Salvar' });
-  if (!nome || nome === comunidade.nome) return;
+/* ---------- editar comunidade: card com foto e nome (só o dono) ---------- */
+function abrirComCard() {
+  if (!comunidade) return;
+  fecharFlutuantes();
+  $('ccNome').value = comunidade.nome;
+  renderComCard();
+  posicionar($('comCard'), $('btnCom'), { largura: false });
+  setTimeout(() => $('ccNome').focus(), 0);
+}
+
+function renderComCard() {
+  if (!comunidade) return;
+  const dono = souDono();
+  const cor = corDe(comunidade.id);
+  const foto = fotoValida(comunidade.foto_url) ? comunidade.foto_url : null;
+  $('ccBanner').style.background = `linear-gradient(135deg, ${cor}, ${cor}55)`;
+  const img = $('ccImg');
+  img.textContent = foto ? '' : iniciaisCom(comunidade.nome);
+  img.style.backgroundColor = cor;
+  img.style.backgroundImage = foto ? `url("${foto}")` : '';
+  $('ccIconeBtn').disabled = !dono;
+  $('ccNomeTitulo').textContent = comunidade.nome;
+  $('ccInfo').textContent = 'Código de convite: ' + comunidade.codigo;
+  $('ccNome').disabled = !dono;
+  $('ccSalvar').hidden = !dono || !$('ccNome').value.trim() || $('ccNome').value.trim() === comunidade.nome;
+  $('ccFoto').textContent = foto ? 'Trocar foto' : 'Enviar foto';
+  $('ccFoto').disabled = !dono;
+  $('ccRemoverFoto').hidden = !foto || !dono;
+}
+
+$('ccNome').oninput = () => renderComCard();
+$('ccNome').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); salvarNomeComunidade($('ccNome').value); }
+};
+$('ccSalvar').onclick = () => salvarNomeComunidade($('ccNome').value);
+$('ccIconeBtn').onclick = $('ccFoto').onclick = () => souDono() && $('inputFotoCom').click();
+$('ccRemoverFoto').onclick = () => salvarFotoComunidade(null);
+
+async function salvarNomeComunidade(valor) {
+  const nome = valor.trim().slice(0, 40);
+  if (!comunidade || !nome || nome === comunidade.nome) return;
   const { data, error } = await sb.from('salas').update({ nome }).eq('id', comunidade.id).select();
   if (error || !data?.length) return toast('Não deu pra renomear' + (error ? ': ' + error.message : ' (só o dono pode).'), 5000);
   aplicarNomeComunidade(nome);
   canal?.send({ type: 'broadcast', event: 'com', payload: { nome } });
-  toast('Comunidade renomeada!');
+  renderComCard();
+  toast('Nome da comunidade atualizado!');
+}
+
+$('inputFotoCom').onchange = async () => {
+  const input = $('inputFotoCom');
+  const arquivo = input.files[0];
+  input.value = '';
+  if (!arquivo || !comunidade || !eu) return;
+  if (!arquivo.type.startsWith('image/')) return toast('Escolha um arquivo de imagem.');
+  if (arquivo.size > 15 * 1024 * 1024) return toast('Imagem muito grande (máximo 15 MB).');
+  const com = comunidade;
+  toast('Enviando foto…', 10000);
+  try {
+    const blob = await prepararFoto(arquivo);
+    const caminho = `${eu.id}/com-${com.id}-${Date.now()}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+    const { error } = await sb.storage.from('avatares').upload(caminho, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
+    if (error) throw error;
+    const url = sb.storage.from('avatares').getPublicUrl(caminho).data.publicUrl;
+    if (!(await salvarFotoComunidade(url, com))) sb.storage.from('avatares').remove([caminho]);
+  } catch (e) {
+    const m = e?.message || String(e);
+    toast(/bucket|not found/i.test(m)
+      ? 'Falta atualizar o banco: rode o arquivo atualizacao-v4.sql no Supabase.'
+      : 'Não deu pra enviar a foto: ' + m, 6000);
+  }
+};
+
+// url = null remove a foto. Devolve true se salvou.
+async function salvarFotoComunidade(url, com = comunidade) {
+  if (!com) return false;
+  if (!url && !(await confirmar('Remover a foto da comunidade?', 'O ícone volta a mostrar as iniciais do nome.', 'Remover'))) return false;
+  const { data, error } = await sb.from('salas').update({ foto_url: url }).eq('id', com.id).select();
+  if (error || !data?.length) {
+    toast(error?.message?.includes('foto_url')
+      ? 'Falta atualizar o banco: rode o arquivo atualizacao-v5.sql no Supabase.'
+      : 'Não deu pra salvar a foto' + (error ? ': ' + error.message : ' (só o dono pode).'), 7000);
+    return false;
+  }
+  const antiga = caminhoDaFoto(com.foto_url);
+  if (antiga && antiga.startsWith(eu.id + '/')) sb.storage.from('avatares').remove([antiga]);
+  aplicarFotoComunidade(com.id, url);
+  if (canal && comunidade?.id === com.id) canal.send({ type: 'broadcast', event: 'com', payload: { foto: url ?? '' } });
+  toast(url ? 'Foto da comunidade atualizada!' : 'Foto removida.');
+  return true;
+}
+
+function aplicarFotoComunidade(comId, url) {
+  for (const c of [comunidades.find(x => x.id === comId), comunidade?.id === comId ? comunidade : null, vozCom?.id === comId ? vozCom : null]) {
+    if (c) c.foto_url = url || null;
+  }
+  renderRail();
+  if (!$('comCard').hidden) renderComCard();
 }
 
 function aplicarNomeComunidade(nome) {
@@ -868,7 +961,9 @@ function conectarCanal() {
       if (canalVoz === ch && payload?.para === eu.id) receberSinal(payload.de, payload.voz, payload.dados);
     })
     .on('broadcast', { event: 'com' }, ({ payload }) => {
-      if (!minha() || !payload?.nome) return;
+      if (!minha() || !payload) return;
+      if ('foto' in payload) aplicarFotoComunidade(comId, fotoValida(payload.foto) ? payload.foto : null);
+      if (!payload.nome) return;
       const c = comunidades.find(x => x.id === comId);
       if (c) c.nome = payload.nome;
       if (vozCom?.id === comId) vozCom.nome = payload.nome;
