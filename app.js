@@ -442,7 +442,7 @@ async function convidar() {
   try { await navigator.clipboard.writeText(link); toast(`Link de convite copiado! (código ${comunidade.codigo})`); }
   catch { await pedirTexto({ titulo: 'Convidar pessoas', descricao: 'Copie e mande pros amigos:', valor: link, max: 300, botao: 'Fechar' }); }
 }
-$('btnConvitePainel').onclick = $('btnConvidarTopo').onclick = convidar;
+$('btnConvitePainel').onclick = convidar;
 
 async function renomearComunidade() {
   const nome = await pedirTexto({ titulo: 'Renomear comunidade', valor: comunidade.nome, max: 40, botao: 'Salvar' });
@@ -585,7 +585,6 @@ function atualizarTopo() {
   $('topoIcone').innerHTML = ic(!comunidade ? 'home' : c?.tipo === 'voz' ? 'volume2' : 'hash', 20);
   $('topoTitulo').textContent = c ? c.nome : comunidade ? comunidade.nome : 'Início';
   $('topoDesc').textContent = c ? (c.tipo === 'voz' ? 'Canal de voz' : 'Canal de texto') + ' · ' + comunidade.nome : '';
-  $('btnConvidarTopo').hidden = !comunidade;
   $('btnChatToggle').hidden = c?.tipo !== 'voz';
   $('btnChatToggle').classList.toggle('ativo', chatLateral);
 }
@@ -694,9 +693,8 @@ function conectarCanal() {
 }
 
 function setConexao(on) {
-  const el = $('statusConexao');
-  el.textContent = on === null ? '' : on ? 'Conectado' : 'Conectando…';
-  el.classList.toggle('on', !!on);
+  // sem indicador visível; só registra no console pra diagnóstico
+  if (on !== null) console.debug('realtime', on ? 'conectado' : 'conectando');
 }
 
 async function publicarPresenca() {

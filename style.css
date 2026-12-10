@@ -224,10 +224,6 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .topo-titulo { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topo-desc { color: var(--sub); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 10px; margin-left: 2px; border-left: 1px solid var(--linha2); }
 .topo-desc:empty { display: none; }
-.conexao { font-size: 12px; color: var(--sub); display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; white-space: nowrap; }
-.conexao::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #f5a524; }
-.conexao.on::before { background: var(--ok); }
-.conexao:empty { display: none; }
 .espaco { flex: 1; }
 .so-mobile { display: none !important; }
 
