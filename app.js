@@ -1754,7 +1754,7 @@ async function carregarMensagens(c) {
     // começo do histórico: mostra a "capa" do canal
     const ini = elem('div', 'inicio-canal');
     const icg = elem('div', 'ic-grande');
-    icg.innerHTML = ic(c.tipo === 'voz' ? 'volume2' : 'hash', 30);
+    icg.innerHTML = ic(c.tipo === 'voz' ? 'chat' : 'hash', 28);
     ini.append(icg,
       elem('h3', '', c.tipo === 'voz' ? `Chat de ${c.nome}` : `Boas-vindas a #${c.nome}!`),
       elem('p', '', c.tipo === 'voz' ? 'Mensagens pra quem está na chamada. Ficam salvas aqui.' : 'Este é o começo do canal.'));
