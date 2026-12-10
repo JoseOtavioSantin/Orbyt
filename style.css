@@ -132,6 +132,10 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 }
 .rail-btn:hover::before { height: 20px; }
 .rail-btn.ativo::before { height: 40px; }
+.rail-voz {
+  position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--ok); color: #fff; border: 3px solid var(--rail);
+}
 .rail-btn.inicio { background: transparent; overflow: hidden; }
 .rail-btn.inicio img { width: 48px; height: 48px; display: block; pointer-events: none; transition: transform .2s; }
 .rail-btn.inicio:hover img { transform: scale(1.06); }

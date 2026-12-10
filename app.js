@@ -40,7 +40,12 @@ const volumesTela = guardado.ler('volumesTela', {}); // volume do áudio da tela
 const telasMudas = new Set();
 
 const peers = new Map();
-const membros = new Map();        // quem está online na comunidade (menos eu)
+let membros = new Map();          // quem está online na comunidade que estou vendo (menos eu)
+// A chamada pode ser numa comunidade diferente da que estou vendo (dá pra navegar sem sair da voz)
+let vozCom = null;                 // comunidade da chamada
+let vozCanalInfo = null;           // canal de voz conectado { id, nome }
+let canalVoz = null;               // realtime da comunidade da chamada (=== canal quando é a mesma)
+let membrosVoz = new Map();        // quem está online na comunidade da chamada
 const streamsRemotos = new Map();
 const perfis = new Map();
 const analisadores = new Map();
@@ -287,6 +292,7 @@ function traduzirErro(m = '') {
 
 async function sairDaConta() {
   if (!(await confirmar('Sair da conta?', 'Você vai precisar entrar de novo com e-mail e senha.', 'Sair'))) return;
+  sairDaVoz({ navegar: false });
   await sairDaComunidade();
   sb.auth.signOut();
 }
@@ -295,6 +301,7 @@ sb.auth.onAuthStateChange((_ev, session) => setTimeout(() => aoMudarSessao(sessi
 
 async function aoMudarSessao(session) {
   if (!session) {
+    sairDaVoz({ publicar: false, navegar: false });
     await sairDaComunidade();
     eu = null;
     $('app').hidden = true;
@@ -514,6 +521,11 @@ function renderRail() {
     b.style.background = ativa ? corDe(s.id) : '';
     b.onmouseenter = () => (b.style.background = corDe(s.id));
     b.onmouseleave = () => (b.style.background = comunidade?.id === s.id ? corDe(s.id) : '');
+    if (vozCom?.id === s.id) {
+      b.appendChild(elem('span', 'rail-voz'));
+      b.dataset.tip = s.nome + ' · você está numa chamada aqui';
+      b.querySelector('.rail-voz').innerHTML = ic('volume2', 11);
+    }
     b.onclick = () => { if (comunidade?.id !== s.id) abrirComunidade(s); fecharMenuMobile(); };
     rail.appendChild(b);
   }
@@ -630,6 +642,7 @@ async function removerComunidade() {
   if (!ok) return;
   const alvo = comunidade;
   if (dono) canal?.send({ type: 'broadcast', event: 'apagada', payload: {} });
+  if (vozCom?.id === alvo.id) sairDaVoz({ navegar: false });
   await sairDaComunidade();
   const r = dono
     ? await sb.from('salas').delete().eq('id', alvo.id)
@@ -687,7 +700,11 @@ async function carregarCanais() {
       : 'Erro ao carregar canais: ' + error.message, 8000);
   } else canais = data;
 
-  if (vozId && !canalDe(vozId)) { toast('O canal de voz foi apagado.'); sairDaVoz({ navegar: false }); }
+  if (vozId && vozCom?.id === comunidade?.id) {
+    const cv = canalDe(vozId);
+    if (!cv) { toast('O canal de voz foi apagado.'); sairDaVoz({ navegar: false }); }
+    else vozCanalInfo = { id: cv.id, nome: cv.nome };
+  }
   if (vistoId && !canalDe(vistoId)) {
     const t = canais.find(c => c.tipo === 'texto');
     if (t) selecionarCanal(t.id); else mostrarSemCanal();
@@ -746,11 +763,16 @@ function atualizarTopo() {
   $('btnChatToggle').classList.toggle('ativo', chatLateral);
 }
 
+// Sai da comunidade que está na tela. A chamada continua (se for nesta comunidade,
+// a conexão realtime fica viva pra voz).
 async function sairDaComunidade() {
-  sairDaVoz({ publicar: false, navegar: false });
-  if (canal) { const c = canal; canal = null; try { await c.untrack(); } catch {} sb.removeChannel(c); }
+  if (canal) {
+    const c = canal;
+    canal = null;
+    if (c !== canalVoz) { try { await c.untrack(); } catch {} sb.removeChannel(c); }
+  }
   fecharChat();
-  membros.clear();
+  membros = new Map();
   comunidade = null;
   canais = [];
   vistoId = null;
@@ -822,28 +844,50 @@ $('btnChatToggle').onclick = () => {
    REALTIME DA COMUNIDADE: presença + sinalização
    ===================================================================== */
 function conectarCanal() {
+  const comId = comunidade.id;
+  // voltando pra comunidade da chamada: reaproveita a conexão que já está aberta
+  if (canalVoz && vozCom?.id === comId) {
+    canal = canalVoz;
+    membros = membrosVoz;
+    publicarPresenca();
+    renderTudo();
+    return;
+  }
   setConexao(false);
-  const ch = sb.channel('com:' + comunidade.id, {
+  const ch = sb.channel('com:' + comId, {
     config: { presence: { key: eu.id }, broadcast: { self: false } },
   });
+  const mapa = new Map();
   canal = ch;
+  membros = mapa;
+  const minha = () => canal === ch || canalVoz === ch;
 
   ch
-    .on('presence', { event: 'sync' }, () => canal === ch && sincronizarPresenca())
+    .on('presence', { event: 'sync' }, () => minha() && sincronizarPresenca(ch, mapa))
     .on('broadcast', { event: 'sinal' }, ({ payload }) => {
-      if (canal === ch && payload?.para === eu.id) receberSinal(payload.de, payload.voz, payload.dados);
+      if (canalVoz === ch && payload?.para === eu.id) receberSinal(payload.de, payload.voz, payload.dados);
     })
-    .on('broadcast', { event: 'com' }, ({ payload }) => canal === ch && payload?.nome && aplicarNomeComunidade(payload.nome))
-    .on('broadcast', { event: 'canais' }, () => canal === ch && carregarCanais())
+    .on('broadcast', { event: 'com' }, ({ payload }) => {
+      if (!minha() || !payload?.nome) return;
+      const c = comunidades.find(x => x.id === comId);
+      if (c) c.nome = payload.nome;
+      if (vozCom?.id === comId) vozCom.nome = payload.nome;
+      if (canal === ch) aplicarNomeComunidade(payload.nome);
+      else { renderRail(); renderPainelVoz(); }
+    })
+    .on('broadcast', { event: 'canais' }, () => {
+      if (canal === ch) carregarCanais();
+      else if (canalVoz === ch) conferirCanalVoz();
+    })
     .on('broadcast', { event: 'apagada' }, async () => {
-      if (canal !== ch) return;
-      toast('Esta comunidade foi apagada pelo dono.', 4000);
-      await sairDaComunidade();
-      await carregarComunidades();
-      telaInicio();
+      if (!minha()) return;
+      toast('A comunidade ' + (comunidades.find(x => x.id === comId)?.nome || '') + ' foi apagada pelo dono.', 4000);
+      if (canalVoz === ch) sairDaVoz({ navegar: false });
+      if (canal === ch) { await sairDaComunidade(); await carregarComunidades(); telaInicio(); }
+      else await carregarComunidades();
     })
     .subscribe(async status => {
-      if (canal !== ch) return;
+      if (!minha()) return;
       if (status === 'SUBSCRIBED') { setConexao(true); await publicarPresenca(); }
       else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) setConexao(false);
     });
@@ -854,20 +898,32 @@ function setConexao(on) {
   if (on !== null) console.debug('realtime', on ? 'conectado' : 'conectando');
 }
 
+// O canal de voz pode ter sido apagado enquanto eu olhava outra comunidade
+async function conferirCanalVoz() {
+  if (!vozId) return;
+  const id = vozId;
+  const { data, error } = await sb.from('canais').select('id, nome').eq('id', id).maybeSingle();
+  if (error || vozId !== id) return;
+  if (!data) { toast('O canal de voz foi apagado.'); sairDaVoz({ navegar: false }); return; }
+  vozCanalInfo = data;
+  renderPainelVoz();
+}
+
+// Na comunidade da chamada publico o estado da voz; nas outras apareço só online
 async function publicarPresenca() {
-  if (!canal || !eu) return;
+  if (!eu) return;
+  const base = { apelido: eu.apelido, cor: eu.cor, foto: eu.foto || null, micOn: meuMicLigado(), surdo };
   try {
-    await canal.track({
-      apelido: eu.apelido,
-      cor: eu.cor,
-      foto: eu.foto || null,
-      voz: vozId,
-      tela: vozId ? telaStream?.id || null : null,
-      mic: vozId ? micStream?.id || null : null,
-      micOn: meuMicLigado(),
-      surdo,
-      assistindo: assistindoAgora(),
-    });
+    if (canalVoz) {
+      await canalVoz.track({
+        ...base,
+        voz: vozId,
+        tela: telaStream?.id || null,
+        mic: micStream?.id || null,
+        assistindo: assistindoAgora(),
+      });
+    }
+    if (canal && canal !== canalVoz) await canal.track({ ...base, voz: null, tela: null, mic: null, assistindo: false });
     assistindoPublicado = assistindoAgora();
   } catch {}
 }
@@ -877,28 +933,29 @@ let assistindoPublicado = false;
 const assistindoAgora = () => !!vozId && vistoId === vozId && numTelas > (telaStream ? 1 : 0);
 function avisarSeAssistindo() { if (assistindoAgora() !== assistindoPublicado) publicarPresenca(); }
 
-function sincronizarPresenca() {
-  const estado = canal.presenceState();
+function sincronizarPresenca(ch, mapa) {
+  const ehVoz = ch === canalVoz; // só a comunidade da chamada toca bip e mexe nas conexões de voz
+  const estado = ch.presenceState();
   const presentes = new Set();
   for (const [id, metas] of Object.entries(estado)) {
     if (id === eu.id) continue;
     const m = metas[metas.length - 1];
-    const antes = membros.get(id);
+    const antes = mapa.get(id);
     presentes.add(id);
-    membros.set(id, m);
+    mapa.set(id, m);
     const fotoAntes = perfis.get(id)?.foto;
     perfis.set(id, { apelido: m.apelido, cor: m.cor, foto: fotoValida(m.foto) ? m.foto : null });
     const ant = perfis.get(id);
     if (fotoAntes !== ant.foto || antes?.apelido !== m.apelido || antes?.cor !== m.cor) atualizarAvatares(id);
-    if (vozId && m.voz === vozId && antes?.voz !== vozId) bip('entrar');
-    if (vozId && antes?.voz === vozId && m.voz !== vozId) bip('sair');
+    if (ehVoz && vozId && m.voz === vozId && antes?.voz !== vozId) bip('entrar');
+    if (ehVoz && vozId && antes?.voz === vozId && m.voz !== vozId) bip('sair');
   }
-  for (const [id, m] of [...membros]) {
+  for (const [id, m] of [...mapa]) {
     if (presentes.has(id)) continue;
-    if (vozId && m.voz === vozId) bip('sair');
-    membros.delete(id);
+    if (ehVoz && vozId && m.voz === vozId) bip('sair');
+    mapa.delete(id);
   }
-  reconciliarPeers();
+  if (ehVoz) reconciliarPeers();
   renderTudo();
 }
 
@@ -915,7 +972,12 @@ function renderTudo() {
 async function entrarNaVoz(id) {
   if (vozId === id) return;
   if (vozId) sairDaVoz({ navegar: false, publicar: false });
+  const cv = canalDe(id);
   vozId = id;
+  vozCom = comunidade;
+  vozCanalInfo = cv ? { id: cv.id, nome: cv.nome } : { id, nome: 'Canal de voz' };
+  canalVoz = canal;
+  membrosVoz = membros;
   focoId = null;
   try { if (!audioCtx) audioCtx = new AudioContext(); audioCtx.resume(); } catch {}
   if (!micMutado && !surdo) await ligarMic();
@@ -940,6 +1002,13 @@ function sairDaVoz({ publicar = true, navegar = true } = {}) {
   $('telas').innerHTML = '';
   $('audios').innerHTML = '';
   bip('sair');
+  // larga a conexão da comunidade da chamada se eu não estiver olhando ela
+  const antigo = canalVoz;
+  canalVoz = null;
+  membrosVoz = new Map();
+  vozCom = null;
+  vozCanalInfo = null;
+  if (antigo && antigo !== canal) { antigo.untrack().catch(() => {}); sb.removeChannel(antigo); }
   if (publicar) publicarPresenca();
   if (navegar && comunidade && canalDe(vistoId)?.tipo === 'voz') irParaUltimoTexto();
   atualizarBotoes();
@@ -947,23 +1016,31 @@ function sairDaVoz({ publicar = true, navegar = true } = {}) {
 }
 
 $('pvSair').onclick = () => sairDaVoz();
-$('pvCanal').onclick = () => vozId && selecionarCanal(vozId);
+// clicar no nome do canal no painel "Voz conectada" volta pra comunidade da chamada
+$('pvCanal').onclick = () => {
+  if (!vozId) return;
+  if (comunidade?.id === vozCom?.id) selecionarCanal(vozId);
+  else abrirComunidade(vozCom, vozId);
+};
 
+let railVozId = null;
 function renderPainelVoz() {
   $('painelVoz').hidden = !vozId;
   desktop?.emChamada?.(!!vozId);
+  // bolinha de voz no ícone da comunidade: só redesenha a barra quando a chamada muda de comunidade
+  if ((vozCom?.id || null) !== railVozId) { railVozId = vozCom?.id || null; renderRail(); }
   if (!vozId) return;
-  const c = canalDe(vozId);
-  $('pvCanal').textContent = `${c?.nome || 'Canal de voz'} / ${comunidade?.nome || ''}`;
+  $('pvCanal').textContent = `${vozCanalInfo?.nome || 'Canal de voz'} / ${vozCom?.nome || ''}`;
+  $('pvCanal').title = comunidade?.id === vozCom?.id ? 'Ir pro canal de voz' : 'Voltar pra ' + (vozCom?.nome || 'chamada');
 }
 
 /* =====================================================================
    WEBRTC — conexão direta com cada pessoa do canal de voz ("perfect negotiation")
    ===================================================================== */
 function reconciliarPeers() {
-  membros.forEach((m, id) => { if (vozId && m.voz === vozId && !peers.has(id)) criarPeer(id); });
+  membrosVoz.forEach((m, id) => { if (vozId && m.voz === vozId && !peers.has(id)) criarPeer(id); });
   for (const [id, p] of [...peers]) {
-    const m = membros.get(id);
+    const m = membrosVoz.get(id);
     const noMeuCanal = vozId && m && m.voz === vozId;
     // conexão aberta por um sinal recém-chegado: espera a presença da pessoa atualizar antes de fechar
     const recente = p.porSinal && Date.now() - p.criado < 8000;
@@ -972,7 +1049,7 @@ function reconciliarPeers() {
 }
 
 function enviarSinal(para, dados) {
-  canal?.send({ type: 'broadcast', event: 'sinal', payload: { de: eu.id, para, voz: vozId, dados } });
+  canalVoz?.send({ type: 'broadcast', event: 'sinal', payload: { de: eu.id, para, voz: vozId, dados } });
 }
 
 function criarPeer(id, porSinal = false) {
@@ -1363,7 +1440,7 @@ function aplicarVolumes() {
 
 /* ---------- volume da voz de uma pessoa (popover) ---------- */
 function abrirVolume(ancora, id) {
-  const m = membros.get(id) || perfis.get(id);
+  const m = membrosVoz.get(id) || membros.get(id) || perfis.get(id);
   if (!m) return;
   const av = criarAvatar(id, m.apelido, m.cor, 32);
   delete av.dataset.av;
@@ -1408,7 +1485,7 @@ setInterval(() => {
     a.an.getByteTimeDomainData(a.data);
     let pico = 0;
     for (const v of a.data) pico = Math.max(pico, Math.abs(v - 128));
-    const ativo = id === eu?.id ? meuMicLigado() : membros.get(id)?.micOn;
+    const ativo = id === eu?.id ? meuMicLigado() : membrosVoz.get(id)?.micOn;
     const falando = ativo && pico > 10;
     document.querySelectorAll(`[data-av="${id}"]`).forEach(el => el.classList.toggle('falando', !!falando));
   });
@@ -1436,7 +1513,7 @@ function desligarGanho(id) {
 function renderAudios() {
   const caixa = $('audios');
   const ativos = new Set();
-  if (vozId) membros.forEach((m, id) => {
+  if (vozId) membrosVoz.forEach((m, id) => {
     if (m.voz !== vozId || !m.mic) return;
     const s = streamsRemotos.get(id)?.get(m.mic);
     if (!s || !s.getAudioTracks().length) return;
@@ -1462,7 +1539,7 @@ function renderAudios() {
 function participantesVoz() {
   if (!vozId || !eu) return [];
   const lista = [[eu.id, { apelido: eu.apelido, cor: eu.cor, tela: telaStream?.id, micOn: meuMicLigado(), surdo }, true]];
-  membros.forEach((m, id) => m.voz === vozId && lista.push([id, m, false]));
+  membrosVoz.forEach((m, id) => m.voz === vozId && lista.push([id, m, false]));
   return lista;
 }
 
@@ -1470,7 +1547,7 @@ function renderPalco() {
   const telas = $('telas');
   const desejados = new Map();
   if (vozId && telaStream && eu) desejados.set(eu.id, { stream: telaStream, nome: 'Sua tela', apelido: eu.apelido, cor: eu.cor, minha: true });
-  if (vozId) membros.forEach((m, id) => {
+  if (vozId) membrosVoz.forEach((m, id) => {
     if (m.voz !== vozId || !m.tela) return;
     const s = streamsRemotos.get(id)?.get(m.tela);
     if (s && s.getVideoTracks().length) desejados.set(id, { stream: s, nome: m.apelido, apelido: m.apelido, cor: m.cor });
@@ -1508,7 +1585,7 @@ function renderPalco() {
   // Alguém começou a transmitir → mostra as telas; acabou → volta pro último canal de texto
   const antes = numTelas;
   numTelas = desejados.size;
-  if (vozId && comunidade) {
+  if (vozId && comunidade && comunidade.id === vozCom?.id) {
     if (!antes && numTelas && canalDe(vistoId)?.tipo === 'texto') selecionarCanal(vozId);
     else if (antes && !numTelas && vistoId === vozId) irParaUltimoTexto();
   }
@@ -1623,7 +1700,7 @@ setInterval(async () => {
   // Telas que eu estou assistindo
   for (const [id, p] of peers) {
     const tile = telas.querySelector(`.tile[data-id="${id}"]`);
-    const m = membros.get(id);
+    const m = membrosVoz.get(id);
     const vt = m?.tela && streamsRemotos.get(id)?.get(m.tela)?.getVideoTracks()[0];
     const rec = vt && p.pc.getReceivers().find(r => r.track === vt);
     if (!tile || !rec) continue;
@@ -1653,7 +1730,7 @@ setInterval(async () => {
           const kbps = ant && r.timestamp > ant.ts ? (r.bytesSent - ant.bytes) * 8 / (r.timestamp - ant.ts) : 0;
           p.antOut = { bytes: r.bytesSent, ts: r.timestamp };
           const lim = motivo[r.qualityLimitationReason] ? ' ' + motivo[r.qualityLimitationReason] : '';
-          partes.push(`${membros.get(id)?.apelido || '?'}: ${r.frameWidth || '?'}×${r.frameHeight || '?'} · ${Math.round(r.framesPerSecond || 0)} fps · ${(kbps / 1000).toFixed(1)} Mbps${lim}`);
+          partes.push(`${membrosVoz.get(id)?.apelido || '?'}: ${r.frameWidth || '?'}×${r.frameHeight || '?'} · ${Math.round(r.framesPerSecond || 0)} fps · ${(kbps / 1000).toFixed(1)} Mbps${lim}`);
         });
       } catch {}
     }
