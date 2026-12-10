@@ -200,6 +200,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .voz-usuario .nome { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .estado-icones { display: inline-flex; align-items: center; gap: 4px; color: var(--sub); }
 .estado-icones .off { color: var(--verm); }
+.estado-icones .assistindo { color: var(--txt2); display: inline-flex; }
 .tag-ao-vivo { background: var(--verm); color: #fff; font-size: 9px; font-weight: 800; padding: 2px 5px; border-radius: 4px; letter-spacing: .06em; }
 
 .painel-voz { display: flex; align-items: center; gap: 2px; padding: 10px 8px 10px 12px; border-top: 1px solid var(--linha); background: #101216; }
@@ -293,6 +294,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 
 .participantes { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-content: center; flex-shrink: 0; }
 .palco:not(.tem-telas) .participantes { flex: 1; }
+.palco.tem-telas .participantes { display: none; }
 .card-part {
   position: relative; width: 240px; aspect-ratio: 16 / 10; border-radius: 14px; background: var(--elev);
   border: 2px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -371,7 +373,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 }
 .dock-sel select option { background: var(--elev); }
 .dock-sel-seta { position: absolute; right: 12px; pointer-events: none; }
-.dock-vol { height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 6px; background: var(--elev2); border-radius: 23px; }
+.dock-vol { height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--elev2); border-radius: 23px; }
 .dock-vol input { width: 110px; }
 .dock-vol-valor { font-size: 12px; color: var(--sub); width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 

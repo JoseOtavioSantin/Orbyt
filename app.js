@@ -33,7 +33,6 @@ let numTelas = 0;           // quantas telas estão sendo transmitidas no meu ca
 let ultimaMsg = null;       // pra agrupar mensagens seguidas da mesma pessoa
 let chatLateral = guardado.ler('chatLateral', true) && !matchMedia('(max-width: 1100px)').matches;
 let volumeGeral = guardado.ler('volumeGeral', 1);
-let volumeAntesDeMutar = 1;
 const volumes = guardado.ler('volumes', {});         // volume da voz de cada pessoa (0–2, 1 = 100%)
 const mutados = new Set(guardado.ler('mutados', [])); // pessoas que eu silenciei
 const ganhos = new Map();                            // id → { src, g } (permite passar de 100%)
@@ -732,6 +731,7 @@ function mostrarView(nome) {
   if (nome === 'texto' && chat.parentElement !== $('view-texto')) $('view-texto').appendChild(chat);
   if (nome === 'voz' && chat.parentElement !== $('chatLado')) $('chatLado').appendChild(chat);
   chat.classList.toggle('lateral', nome === 'voz');
+  setTimeout(() => { avisarSeAssistindo(); renderCanais(); }, 0);
   $('app').classList.toggle('chat-fechado', nome === 'voz' && !chatLateral);
   const m = $('mensagens');
   m.scrollTop = m.scrollHeight;
@@ -866,9 +866,16 @@ async function publicarPresenca() {
       mic: vozId ? micStream?.id || null : null,
       micOn: meuMicLigado(),
       surdo,
+      assistindo: assistindoAgora(),
     });
+    assistindoPublicado = assistindoAgora();
   } catch {}
 }
+
+// Estou vendo a live de alguém? (minha própria tela não conta)
+let assistindoPublicado = false;
+const assistindoAgora = () => !!vozId && vistoId === vozId && numTelas > (telaStream ? 1 : 0);
+function avisarSeAssistindo() { if (assistindoAgora() !== assistindoPublicado) publicarPresenca(); }
 
 function sincronizarPresenca() {
   const estado = canal.presenceState();
@@ -939,7 +946,7 @@ function sairDaVoz({ publicar = true, navegar = true } = {}) {
   renderTudo();
 }
 
-$('btnSairVoz').onclick = $('pvSair').onclick = () => sairDaVoz();
+$('pvSair').onclick = () => sairDaVoz();
 $('pvCanal').onclick = () => vozId && selecionarCanal(vozId);
 
 function renderPainelVoz() {
@@ -1318,18 +1325,9 @@ function atualizarVolumeGeralUI() {
   r.value = Math.round(volumeGeral * 100);
   pintarRange(r);
   $('volGeralValor').textContent = r.value + '%';
-  $('btnVolGeral').innerHTML = ic(iconeVolume(volumeGeral), 20);
-  $('btnVolGeral').dataset.tip = volumeGeral > 0 ? 'Silenciar tudo' : 'Reativar volume';
 }
 $('volGeral').oninput = () => {
   volumeGeral = $('volGeral').value / 100;
-  guardado.salvar('volumeGeral', volumeGeral);
-  atualizarVolumeGeralUI();
-  aplicarVolumes();
-};
-$('btnVolGeral').onclick = () => {
-  if (volumeGeral > 0) { volumeAntesDeMutar = volumeGeral; volumeGeral = 0; }
-  else volumeGeral = volumeAntesDeMutar || 1;
   guardado.salvar('volumeGeral', volumeGeral);
   atualizarVolumeGeralUI();
   aplicarVolumes();
@@ -1503,12 +1501,14 @@ function renderPalco() {
     if (!antes && numTelas && canalDe(vistoId)?.tipo === 'texto') selecionarCanal(vozId);
     else if (antes && !numTelas && vistoId === vozId) irParaUltimoTexto();
   }
+  if (antes !== numTelas) avisarSeAssistindo();
 }
 
 function iconesEstado(m, id) {
   const box = elem('span', 'estado-icones');
   if (id && mutados.has(id)) box.insertAdjacentHTML('beforeend', `<span class="mudo-local" title="Silenciado por você">${ic('volumeX', 14)}</span>`);
   if (m.tela) { const t = elem('span', 'tag-ao-vivo', 'AO VIVO'); t.title = 'Compartilhando a tela'; box.appendChild(t); }
+  else if (m.assistindo) box.insertAdjacentHTML('beforeend', `<span class="assistindo" title="Assistindo a live">${ic('eye', 14)}</span>`);
   if (m.surdo) box.insertAdjacentHTML('beforeend', `<span class="off" title="Ensurdecido">${ic('headphonesOff', 14)}</span>`);
   else if (!m.micOn) box.insertAdjacentHTML('beforeend', `<span class="off" title="Microfone desligado">${ic('micOff', 14)}</span>`);
   return box;
@@ -1685,7 +1685,7 @@ function renderCanais() {
 
     if (voz) {
       const pessoas = [];
-      if (vozId === c.id && eu) pessoas.push([eu.id, { apelido: eu.apelido, cor: eu.cor, tela: telaStream?.id, micOn: meuMicLigado(), surdo }, true]);
+      if (vozId === c.id && eu) pessoas.push([eu.id, { apelido: eu.apelido, cor: eu.cor, tela: telaStream?.id, micOn: meuMicLigado(), surdo, assistindo: assistindoAgora() }, true]);
       membros.forEach((m, id) => m.voz === c.id && pessoas.push([id, m, false]));
       if (pessoas.length) {
         const ul = elem('div', 'voz-usuarios');
