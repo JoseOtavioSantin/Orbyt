@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tela Compartilhada</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ LOGIN ============ -->
+<section id="telaLogin" class="tela centro" hidden>
+  <div class="cartao login">
+    <div class="logo">📺</div>
+    <h1>Tela Compartilhada</h1>
+    <p class="sub">Assista, jogue e converse com a galera.</p>
+
+    <div class="abas">
+      <button class="aba ativa" data-aba="entrar">Entrar</button>
+      <button class="aba" data-aba="cadastrar">Criar conta</button>
+    </div>
+
+    <form id="formAuth">
+      <input id="authApelido" placeholder="Apelido (como os amigos te veem)" maxlength="24" hidden>
+      <input id="authEmail" type="email" placeholder="E-mail" required autocomplete="email">
+      <input id="authSenha" type="password" placeholder="Senha (mín. 6)" required minlength="6" autocomplete="current-password">
+      <button type="submit" class="btn primario largo" id="btnAuth">Entrar</button>
+    </form>
+    <p id="authMsg" class="msg"></p>
+  </div>
+</section>
+
+<!-- ============ LOBBY ============ -->
+<section id="telaLobby" class="tela" hidden>
+  <header class="topo">
+    <div class="marca">📺 Tela Compartilhada</div>
+    <div class="usuario">
+      <span class="avatar" id="lobbyAvatar"></span>
+      <span id="lobbyApelido"></span>
+      <button class="btn fantasma" id="btnSair">Sair</button>
+    </div>
+  </header>
+
+  <main class="lobby">
+    <div class="lobby-acoes">
+      <div class="cartao">
+        <h2>Nova sala</h2>
+        <p class="sub">A sala fica salva. É só voltar nela quando quiser.</p>
+        <div class="linha">
+          <input id="novaSalaNome" placeholder="Ex.: Jogatina da galera" maxlength="40">
+          <button class="btn primario" id="btnCriarSala">Criar</button>
+        </div>
+      </div>
+      <div class="cartao">
+        <h2>Entrar com código</h2>
+        <p class="sub">Um amigo te passou um código de 6 letras?</p>
+        <div class="linha">
+          <input id="codigoSala" class="codigo-input" placeholder="CÓDIGO" maxlength="6">
+          <button class="btn primario" id="btnEntrarCodigo">Entrar</button>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="titulo-secao">Minhas salas</h2>
+    <div id="listaSalas" class="lista-salas"></div>
+  </main>
+</section>
+
+<!-- ============ SALA ============ -->
+<section id="telaSala" class="tela sala" hidden>
+  <header class="topo">
+    <div class="marca">
+      <button class="btn fantasma icone" id="btnVoltar" title="Voltar às salas">←</button>
+      <span id="salaNome"></span>
+      <span class="chip" id="salaCodigo" title="Clique para copiar o link de convite"></span>
+    </div>
+    <div class="conexao" id="statusConexao">● conectando…</div>
+  </header>
+
+  <div class="sala-corpo">
+    <!-- Palco com as telas -->
+    <div class="palco" id="palco">
+      <div class="vazio" id="palcoVazio">
+        <div class="vazio-icone">🖥️</div>
+        <p>Ninguém está compartilhando ainda.</p>
+        <p class="sub">Clique em <b>Compartilhar tela</b> lá embaixo pra começar.</p>
+      </div>
+    </div>
+
+    <!-- Lateral: membros + chat -->
+    <aside class="lateral">
+      <div class="bloco">
+        <h3>Na sala <span id="nOnline" class="contador">0</span></h3>
+        <ul id="listaMembros" class="membros"></ul>
+      </div>
+      <div class="bloco chat">
+        <h3>Chat</h3>
+        <div id="mensagens" class="mensagens"></div>
+        <form id="formChat" class="form-chat">
+          <input id="inputChat" placeholder="Mensagem…" maxlength="1000" autocomplete="off">
+          <button class="btn primario icone" title="Enviar">➤</button>
+        </form>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Barra de controles -->
+  <footer class="controles">
+    <button class="ctrl" id="btnMic" title="Microfone (M)"><span class="ic">🎙️</span><span>Microfone</span></button>
+    <div class="ctrl-grupo">
+      <select id="selQualidade" title="Qualidade da transmissão"></select>
+      <button class="ctrl destaque" id="btnTela" title="Compartilhar tela"><span class="ic">🖥️</span><span>Compartilhar tela</span></button>
+    </div>
+    <button class="ctrl perigo" id="btnSairSala" title="Sair da sala"><span class="ic">📞</span><span>Sair</span></button>
+  </footer>
+</section>
+
+<div id="toast" class="toast"></div>
+<div id="audios" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
