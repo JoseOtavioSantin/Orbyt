@@ -246,20 +246,62 @@ const confirmar = (titulo, descricao, botao = 'Confirmar', perigo = true) =>
    LOGIN / CADASTRO
    ===================================================================== */
 let modoAuth = 'entrar';
-document.querySelectorAll('.aba').forEach(b => b.onclick = () => {
-  modoAuth = b.dataset.aba;
-  document.querySelectorAll('.aba').forEach(x => x.classList.toggle('ativa', x === b));
-  const cad = modoAuth === 'cadastrar';
+function trocarModoAuth(modo) {
+  modoAuth = modo;
+  const cad = modo === 'cadastrar';
   $('campoApelido').hidden = !cad;
   $('authApelido').required = cad;
   $('btnAuth').textContent = cad ? 'Criar conta' : 'Entrar';
+  $('loginTitulo').textContent = cad ? 'Criar conta' : 'Entrar';
+  $('loginSub').textContent = cad ? 'Leva menos de um minuto. Depois é só chamar a galera.' : 'Use seu e-mail e senha pra acessar suas comunidades.';
+  $('lmTitulo').textContent = cad ? 'Bem-vindo ao Orbyt' : 'Bem-vindo de volta';
+  $('loginIcone').innerHTML = ic(cad ? 'userPlus' : 'lock', 22);
+  $('trocaTexto').textContent = cad ? 'Já tem conta?' : 'Não tem conta?';
+  $('btnTrocaAuth').textContent = cad ? 'Entrar' : 'Criar conta';
+  $('linhaEsqueci').hidden = cad;
   $('authSenha').autocomplete = cad ? 'new-password' : 'current-password';
+  $('authSenha').placeholder = cad ? 'Mínimo 6 caracteres' : 'Digite sua senha';
   $('authMsg').textContent = '';
-});
+  (cad ? $('authApelido') : $('authEmail')).focus();
+}
+$('btnTrocaAuth').onclick = () => trocarModoAuth(modoAuth === 'entrar' ? 'cadastrar' : 'entrar');
+
+$('btnVerSenha').onclick = () => {
+  const i = $('authSenha'), ver = i.type === 'password';
+  i.type = ver ? 'text' : 'password';
+  $('btnVerSenha').innerHTML = ic(ver ? 'eyeOff' : 'eye', 17);
+  $('btnVerSenha').title = ver ? 'Esconder senha' : 'Mostrar senha';
+};
+
+// Esqueci a senha: o Supabase manda um link; ao voltar pelo link, o app pede a senha nova
+$('btnEsqueci').onclick = async () => {
+  const msg = $('authMsg');
+  const email = $('authEmail').value.trim();
+  if (!/^\S+@\S+\.\S+$/.test(email)) { msg.className = 'msg erro'; msg.textContent = 'Digite seu e-mail no campo acima primeiro.'; $('authEmail').focus(); return; }
+  msg.className = 'msg'; msg.textContent = 'Enviando…';
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  if (error) { msg.className = 'msg erro'; msg.textContent = traduzirErro(error.message); return; }
+  msg.className = 'msg ok'; msg.textContent = 'Pronto! Se esse e-mail tiver conta, chega um link pra criar uma senha nova.';
+};
+
+async function pedirSenhaNova() {
+  const senha = await pedirTexto({
+    titulo: 'Criar senha nova', descricao: 'Digite a senha nova da sua conta.', placeholder: 'Mínimo 6 caracteres',
+    botao: 'Salvar senha', max: 72, validar: v => (v.length < 6 ? 'A senha precisa ter pelo menos 6 caracteres.' : ''),
+  });
+  if (!senha) return;
+  const { error } = await sb.auth.updateUser({ password: senha });
+  toast(error ? 'Não deu pra trocar a senha: ' + traduzirErro(error.message) : 'Senha alterada!', 5000);
+}
 
 $('formAuth').onsubmit = async e => {
   e.preventDefault();
   const msg = $('authMsg');
+  const falta = !$('authEmail').value.trim() ? 'Digite seu e-mail.'
+    : !/^\S+@\S+\.\S+$/.test($('authEmail').value.trim()) ? 'Esse e-mail não parece certo.'
+    : $('authSenha').value.length < 6 ? (modoAuth === 'cadastrar' ? 'A senha precisa ter pelo menos 6 caracteres.' : 'Digite sua senha.')
+    : modoAuth === 'cadastrar' && !$('authApelido').value.trim() ? 'Escolha um apelido.' : '';
+  if (falta) { msg.className = 'msg erro'; msg.textContent = falta; return; }
   msg.className = 'msg'; msg.textContent = 'Aguarde…';
   $('btnAuth').disabled = true;
   const email = $('authEmail').value.trim();
@@ -298,7 +340,10 @@ async function sairDaConta() {
   sb.auth.signOut();
 }
 
-sb.auth.onAuthStateChange((_ev, session) => setTimeout(() => aoMudarSessao(session), 0));
+sb.auth.onAuthStateChange((ev, session) => setTimeout(() => {
+  aoMudarSessao(session);
+  if (ev === 'PASSWORD_RECOVERY') pedirSenhaNova();
+}, 0));
 
 async function aoMudarSessao(session) {
   if (!session) {

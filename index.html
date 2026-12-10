@@ -17,33 +17,62 @@
 
 <!-- ============ LOGIN ============ -->
 <section id="telaLogin" class="login-fundo" hidden>
-  <div class="login">
-    <img class="logo" src="assets/logo.svg" alt="">
-    <h1>Orbyt</h1>
-    <p class="sub">Comunidades com chat, voz e compartilhamento de tela.</p>
+  <!-- lado da marca -->
+  <aside class="login-marca">
+    <div class="lm-orbita lm-o1"></div>
+    <div class="lm-orbita lm-o2"></div>
+    <div class="lm-planeta"></div>
 
-    <div class="abas">
-      <button class="aba ativa" data-aba="entrar">Entrar</button>
-      <button class="aba" data-aba="cadastrar">Criar conta</button>
+    <div class="lm-conteudo">
+      <div class="lm-logo"><img src="assets/logo.svg" alt=""><span>Orbyt</span></div>
+      <h2 id="lmTitulo">Bem-vindo de volta</h2>
+      <p class="lm-sub">Suas comunidades com chat, voz e compartilhamento de tela, tudo num lugar só.</p>
+      <ul class="lm-lista">
+        <li><i data-ic="users" data-tam="18"></i><span>Comunidades com canais de texto e de voz</span></li>
+        <li><i data-ic="share" data-tam="18"></i><span>Compartilhe a tela em alta qualidade, com som</span></li>
+        <li><i data-ic="mic" data-tam="18"></i><span>Supressão de ruído com IA no microfone</span></li>
+      </ul>
     </div>
+    <div class="lm-rodape">© Orbyt</div>
+  </aside>
 
-    <form id="formAuth">
-      <label class="campo" id="campoApelido" hidden>
-        <span>Apelido</span>
-        <input id="authApelido" placeholder="Como os amigos vão te ver" maxlength="24">
-      </label>
-      <label class="campo">
-        <span>E-mail</span>
-        <input id="authEmail" type="email" required autocomplete="email">
-      </label>
-      <label class="campo">
-        <span>Senha</span>
-        <input id="authSenha" type="password" required minlength="6" autocomplete="current-password" placeholder="Mínimo 6 caracteres">
-      </label>
-      <button type="submit" class="btn primario largo" id="btnAuth">Entrar</button>
-    </form>
-    <p id="authMsg" class="msg"></p>
-  </div>
+  <!-- formulário -->
+  <main class="login-lado">
+    <div class="login">
+      <div class="login-icone" id="loginIcone"><i data-ic="lock" data-tam="22"></i></div>
+      <h1 id="loginTitulo">Entrar</h1>
+      <p class="sub" id="loginSub">Use seu e-mail e senha pra acessar suas comunidades.</p>
+
+      <form id="formAuth" novalidate>
+        <label class="campo" id="campoApelido" hidden>
+          <span>Apelido</span>
+          <div class="campo-ic"><i data-ic="user" data-tam="17"></i>
+            <input id="authApelido" placeholder="Como os amigos vão te ver" maxlength="24" autocomplete="nickname">
+          </div>
+        </label>
+        <label class="campo">
+          <span>E-mail</span>
+          <div class="campo-ic"><i data-ic="mail" data-tam="17"></i>
+            <input id="authEmail" type="email" required autocomplete="email" placeholder="seu@email.com">
+          </div>
+        </label>
+        <label class="campo">
+          <span>Senha</span>
+          <div class="campo-ic"><i data-ic="key" data-tam="17"></i>
+            <input id="authSenha" type="password" required minlength="6" autocomplete="current-password" placeholder="Digite sua senha">
+            <button type="button" class="ver-senha" id="btnVerSenha" title="Mostrar senha" aria-label="Mostrar senha"><i data-ic="eye" data-tam="17"></i></button>
+          </div>
+        </label>
+        <div class="login-esqueci" id="linhaEsqueci"><button type="button" class="link" id="btnEsqueci">Esqueci minha senha</button></div>
+        <button type="submit" class="btn primario largo login-btn" id="btnAuth">Entrar</button>
+      </form>
+      <p id="authMsg" class="msg"></p>
+
+      <p class="login-troca"><span id="trocaTexto">Não tem conta?</span> <button type="button" class="link" id="btnTrocaAuth">Criar conta</button></p>
+
+      <div class="login-aviso"><i data-ic="shield" data-tam="14"></i><span>Sua senha é protegida pelo Supabase e nunca fica salva em texto no Orbyt.</span></div>
+    </div>
+  </main>
 </section>
 
 <!-- ============ APP ============ -->
