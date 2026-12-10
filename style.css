@@ -342,6 +342,19 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 
 .painel-voz { display: flex; align-items: center; gap: 2px; padding: 10px 8px 10px 12px; border-top: 1px solid var(--linha); background: #101216; }
 .pv-info { flex: 1; min-width: 0; }
+.pv-linha2 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pv-linha2 .pv-canal { flex: 1; min-width: 0; }
+.pv-ping { flex-shrink: 0; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; padding-right: 4px; }
+.pv-ping:empty { display: none; }
+.ping-bom { color: var(--ok); } .ping-medio { color: #f5a524; } .ping-ruim { color: var(--verm); }
+.ping-pessoa { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 4px; flex-shrink: 0; }
+.ping-pessoa:empty { display: none; }
+.canal-tempo { margin-left: auto; font-size: 11px; color: var(--ok); font-weight: 600; font-variant-numeric: tabular-nums; padding-right: 6px; }
+.msg-sistema { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-top: 8px; font-size: 13px; color: var(--sub); }
+.msg-sistema .ms-ic { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--elev2); color: var(--txt2); }
+.msg-sistema.fim .ms-ic { background: var(--verm-suave); color: var(--verm); }
+.msg-sistema b { color: var(--txt); font-weight: 600; }
+.msg-sistema .hora { font-size: 11px; margin-left: 4px; }
 .pv-tempo { margin-left: auto; padding-right: 4px; font-weight: 600; font-size: 12px; color: var(--ok); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .pv-status { display: flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 700; font-size: 13px; }
 .pv-canal { display: block; max-width: 100%; border: 0; background: none; padding: 0; margin-top: 2px; color: var(--sub); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

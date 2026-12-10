@@ -1065,6 +1065,8 @@ async function publicarPresenca() {
         tela: telaStream?.id || null,
         mic: micStream?.id || null,
         assistindo: assistindoAgora(),
+        vozDesde: vozId ? vozDesde : null,
+        callDesde: vozId ? callDesde : null,
       });
     }
     if (canal && canal !== canalVoz) await canal.track({ ...base, voz: null, tela: null, mic: null, assistindo: false });
@@ -1092,12 +1094,17 @@ function sincronizarPresenca(ch, mapa) {
     const ant = perfis.get(id);
     if (fotoAntes !== ant.foto || antes?.apelido !== m.apelido || antes?.cor !== m.cor) atualizarAvatares(id);
     if (ehVoz && vozId && m.voz === vozId && antes?.voz !== vozId) bip('entrar');
-    if (ehVoz && vozId && antes?.voz === vozId && m.voz !== vozId) bip('sair');
+    if (ehVoz && vozId && antes?.voz === vozId && m.voz !== vozId) { bip('sair'); alguemSaiu(id, antes); }
   }
   for (const [id, m] of [...mapa]) {
     if (presentes.has(id)) continue;
-    if (ehVoz && vozId && m.voz === vozId) bip('sair');
+    if (ehVoz && vozId && m.voz === vozId) { bip('sair'); alguemSaiu(id, m); }
     mapa.delete(id);
+  }
+  // convergir: se alguém da call conhece um início mais antigo, todo mundo passa a usar ele
+  if (ehVoz && vozId) {
+    const ini = inicioDaCall(mapa, vozId);
+    if (ini && ini < callDesde) { callDesde = ini; publicarPresenca(); }
   }
   if (ehVoz) reconciliarPeers();
   renderTudo();
@@ -1119,6 +1126,8 @@ async function entrarNaVoz(id) {
   const cv = canalDe(id);
   vozId = id;
   vozDesde = Date.now();
+  // a call já estava rolando? usa o início dela (só zera quando todo mundo sai)
+  callDesde = inicioDaCall(membros, id) || vozDesde;
   vozCom = comunidade;
   vozCanalInfo = cv ? { id: cv.id, nome: cv.nome } : { id, nome: 'Canal de voz' };
   canalVoz = canal;
@@ -1137,6 +1146,10 @@ async function entrarNaVoz(id) {
 
 function sairDaVoz({ publicar = true, navegar = true } = {}) {
   if (!vozId) return;
+  const ficou = [...membrosVoz.values()].some(m => m.voz === vozId);
+  if (!ficou && vozCom && callDesde) registrarCall(vozCom.id, vozId, { e: 'fim', dur: Date.now() - callDesde });
+  callDesde = 0;
+  pingPorPessoa.clear();
   if (telaStream) pararTela(false);
   fecharMicrofone();
   for (const id of [...peers.keys()]) fecharPeer(id);
@@ -1164,15 +1177,109 @@ function sairDaVoz({ publicar = true, navegar = true } = {}) {
 
 $('pvSair').onclick = () => sairDaVoz();
 
-// tempo na call (conta desde que eu entrei no canal de voz)
-let vozDesde = 0;
-function atualizarTempoCall() {
-  if (!vozId || !vozDesde) return;
-  const t = Math.floor((Date.now() - vozDesde) / 1000);
+/* ---------- tempo da call ----------
+   O tempo é da call, não de cada um: quem entra pega o início de quem já está lá,
+   e ele só zera quando todo mundo sai. */
+let vozDesde = 0;   // quando EU entrei
+let callDesde = 0;  // quando a call começou
+
+function duracao(ms) {
+  const t = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), seg = t % 60;
-  $('pvTempo').textContent = (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(seg).padStart(2, '0');
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(seg).padStart(2, '0');
+}
+// início mais antigo conhecido entre quem está no canal de voz
+function inicioDaCall(mapa, canalId) {
+  let ini = 0;
+  mapa.forEach(m => {
+    if (m.voz !== canalId) return;
+    const t = +m.callDesde || +m.vozDesde || 0;
+    if (t > 1.6e12 && t <= Date.now() + 60000 && (!ini || t < ini)) ini = t;
+  });
+  return ini;
+}
+
+function atualizarTempoCall() {
+  if (vozId && callDesde) $('pvTempo').textContent = duracao(Date.now() - callDesde);
+  document.querySelectorAll('[data-call-desde]').forEach(el => { el.textContent = duracao(Date.now() - +el.dataset.callDesde); });
 }
 setInterval(atualizarTempoCall, 1000);
+
+/* ---------- registro da call no chat do canal de voz ---------- */
+const MARCA_CALL = '§call ';
+const saidasRegistradas = new Set();
+
+async function registrarCall(salaId, canalId, dados) {
+  if (!eu) return;
+  const texto = MARCA_CALL + JSON.stringify(dados);
+  const { error } = await sb.from('mensagens').insert({ sala_id: salaId, canal_id: canalId, user_id: eu.id, texto });
+  if (error) console.warn('registro da call', error.message);
+}
+
+// Alguém saiu da minha call: só UM de quem ficou escreve (o de menor id), pra não repetir
+function alguemSaiu(id, m) {
+  if (!vozId || !vozCom) return;
+  const chave = id + ':' + (m.vozDesde || '');
+  if (saidasRegistradas.has(chave)) return;
+  saidasRegistradas.add(chave);
+  const ficaram = [eu.id];
+  membrosVoz.forEach((x, xid) => x.voz === vozId && xid !== id && ficaram.push(xid));
+  if (ficaram.sort()[0] !== eu.id) return;
+  registrarCall(vozCom.id, vozId, { e: 'saiu', u: id, n: m.apelido, dur: m.vozDesde ? Date.now() - m.vozDesde : null });
+}
+
+/* ---------- ping ----------
+   RTT da conexão direta com cada pessoa (WebRTC). No painel aparece a média. */
+const pingPorPessoa = new Map();
+const classePing = ms => (ms < 90 ? 'ping-bom' : ms < 180 ? 'ping-medio' : 'ping-ruim');
+
+async function medirPing() {
+  if (!vozId) return;
+  for (const [id, p] of peers) {
+    try {
+      const stats = await p.pc.getStats();
+      let rtt = null, selecionado = null;
+      stats.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) selecionado = r.selectedCandidatePairId; });
+      stats.forEach(r => {
+        if (r.type !== 'candidate-pair' || r.currentRoundTripTime == null) return;
+        if (selecionado ? r.id === selecionado : (r.nominated && r.state === 'succeeded')) rtt = r.currentRoundTripTime;
+      });
+      if (rtt != null) pingPorPessoa.set(id, Math.round(rtt * 1000)); else pingPorPessoa.delete(id);
+    } catch { pingPorPessoa.delete(id); }
+  }
+  for (const id of [...pingPorPessoa.keys()]) if (!peers.has(id)) pingPorPessoa.delete(id);
+  mostrarPing();
+}
+
+// as barrinhas de sinal do painel ficam verde / amarelo / vermelho conforme o ping
+function pintarSinal(ms) {
+  const svg = $('painelVoz').querySelector('.pv-status svg');
+  if (svg) svg.style.color = ms == null || ms < 90 ? '' : ms < 180 ? '#f5a524' : 'var(--verm)';
+}
+
+function mostrarPing() {
+  const vals = [...pingPorPessoa.values()];
+  const el = $('pvPing');
+  if (!vozId || !vals.length) {
+    el.textContent = '';
+    el.className = 'pv-ping';
+    pintarSinal(null);
+  } else {
+    const media = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+    el.textContent = media + ' ms';
+    el.className = 'pv-ping ' + classePing(media);
+    el.dataset.tip = 'Seu ping com o pessoal da call (média). ' +
+      [...pingPorPessoa].map(([id, ms]) => `${membrosVoz.get(id)?.apelido || '?'}: ${ms} ms`).join(' · ');
+    pintarSinal(media);
+  }
+  document.querySelectorAll('[data-ping-user]').forEach(s => {
+    const ms = pingPorPessoa.get(s.dataset.pingUser);
+    s.textContent = ms != null ? ms + ' ms' : '';
+    s.className = 'ping-pessoa' + (ms != null ? ' ' + classePing(ms) : '');
+    s.title = ms != null ? 'Seu ping com essa pessoa' : '';
+  });
+}
+setInterval(medirPing, 2000);
 // clicar no nome do canal no painel "Voz conectada" volta pra comunidade da chamada
 $('pvCanal').onclick = () => {
   if (!vozId) return;
@@ -2401,11 +2508,26 @@ function renderCanais() {
       const pessoas = [];
       if (vozId === c.id && eu) pessoas.push([eu.id, { apelido: eu.apelido, cor: eu.cor, tela: telaStream?.id, micOn: meuMicLigado(), surdo, assistindo: assistindoAgora() }, true]);
       membros.forEach((m, id) => m.voz === c.id && pessoas.push([id, m, false]));
+      // tempo da call nesse canal (pra quem olha de fora também)
+      const ini = vozId === c.id ? callDesde : inicioDaCall(membros, c.id);
+      if (pessoas.length && ini) {
+        const t = elem('span', 'canal-tempo', duracao(Date.now() - ini));
+        t.dataset.callDesde = ini;
+        t.title = 'Tempo de call';
+        b.appendChild(t);
+      }
       if (pessoas.length) {
         const ul = elem('div', 'voz-usuarios');
         for (const [id, m, souEu] of pessoas) {
           const u = elem(souEu ? 'div' : 'button', 'voz-usuario' + (souEu ? '' : ' clicavel'));
           u.append(criarAvatar(id, m.apelido, m.cor, 22), elem('span', 'nome', m.apelido), iconesEstado(m, souEu ? null : id));
+          if (!souEu && vozId === c.id) {
+            const pg = elem('span', 'ping-pessoa');
+            pg.dataset.pingUser = id;
+            const ms = pingPorPessoa.get(id);
+            if (ms != null) { pg.textContent = ms + ' ms'; pg.classList.add(classePing(ms)); }
+            u.appendChild(pg);
+          }
           if (!souEu) {
             u.dataset.abre = 'popVol';
             u.title = 'Ajustar volume de ' + m.apelido;
@@ -2503,6 +2625,7 @@ function assinarChat(canalId) {
 function adicionarMensagem(msg) {
   const box = $('mensagens');
   if (box.querySelector(`[data-msg="${msg.id}"]`)) return;
+  if (msg.texto?.startsWith(MARCA_CALL)) return adicionarRegistroCall(msg);
   const colado = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const p = perfis.get(msg.user_id) || { apelido: '?', cor: '#555' };
   const quando = new Date(msg.criado_em).getTime();
@@ -2578,6 +2701,32 @@ $('formChat').onsubmit = async e => {
   const { error } = await sb.from('mensagens').insert({ sala_id: comunidade.id, canal_id: chatCanalId, user_id: eu.id, texto });
   if (error) { toast('Mensagem não enviada: ' + error.message); input.value = texto; }
 };
+
+function adicionarRegistroCall(msg) {
+  let d;
+  try { d = JSON.parse(msg.texto.slice(MARCA_CALL.length)); } catch { return; }
+  const box = $('mensagens');
+  const colado = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const el = elem('div', 'msg-sistema' + (d.e === 'fim' ? ' fim' : ''));
+  el.dataset.msg = msg.id;
+  el.title = new Date(msg.criado_em).toLocaleString('pt-BR');
+  const icone = elem('span', 'ms-ic');
+  icone.innerHTML = ic(d.e === 'fim' ? 'phoneOff' : 'logout', 14);
+  const txt = elem('span');
+  if (d.e === 'fim') {
+    txt.append('Chamada encerrada');
+    if (d.dur) txt.append(' · durou ', elem('b', '', duracao(+d.dur)));
+  } else {
+    const nome = perfis.get(d.u)?.apelido || String(d.n || 'Alguém').slice(0, 40);
+    txt.append(elem('b', '', nome), ' saiu da call');
+    if (d.dur) txt.append(' · ficou ', elem('b', '', duracao(+d.dur)));
+  }
+  txt.append(elem('span', 'hora', hora(msg.criado_em)));
+  el.append(icone, txt);
+  box.appendChild(el);
+  ultimaMsg = null; // a próxima mensagem volta a mostrar nome e avatar
+  if (colado) box.scrollTop = box.scrollHeight;
+}
 
 /* ---------- apagar mensagem ---------- */
 async function apagarMensagem(msg, semPerguntar = false) {
