@@ -446,6 +446,15 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .pc-cor:hover { transform: scale(1.12); }
 .pc-cor.sel { box-shadow: 0 0 0 2px #0c0d11, 0 0 0 4px #fff; }
 .pc-botoes { display: flex; gap: 6px; }
+.pc-ruido { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.pc-ruido button {
+  display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 8px 9px; border-radius: 8px;
+  background: var(--elev); border: 1px solid transparent; color: var(--txt2); cursor: pointer; font: inherit;
+}
+.pc-ruido button:hover { background: #22262e; }
+.pc-ruido button.sel { border-color: var(--acc); background: #5a7cff1a; color: var(--txt); }
+.pc-ruido b { font-size: 13px; }
+.pc-ruido small { font-size: 10.5px; color: var(--sub); line-height: 1.25; }
 .pc-botoes .btn { flex: 1; padding: 8px 10px; font-size: 13px; }
 
 /* seletor de tela (app desktop) */

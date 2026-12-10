@@ -71,4 +71,5 @@ adicione no `ICE_SERVERS` do `config.js` (há um exemplo comentado lá).
 | `atualizacao-v3.sql` | Comunidades com canais de texto e de voz |
 | `atualizacao-v4.sql` | Foto de perfil (coluna + pasta no Storage) |
 | `assets/logo.svg` | Logo do Orbyt |
+| `vendor/ruido/` | Supressão de ruído por IA (RNNoise em WebAssembly, licença MIT) |
 | `desktop/` | App para Windows (Electron) |

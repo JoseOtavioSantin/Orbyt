@@ -992,7 +992,7 @@ async function entrarNaVoz(id) {
 function sairDaVoz({ publicar = true, navegar = true } = {}) {
   if (!vozId) return;
   if (telaStream) pararTela(false);
-  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  fecharMicrofone();
   for (const id of [...peers.keys()]) fecharPeer(id);
   analisadores.clear();
   focoId = null;
@@ -1343,24 +1343,132 @@ document.addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'm') alternarMic();
 });
 
+/* ---------- supressão de ruído ----------
+   "ia": RNNoise (rede neural, roda no próprio PC) — tira latido, teclado, ventilador, barulho de rua
+   "navegador": supressão padrão do Chrome/Edge (leve)
+   "off": som cru do microfone */
+let modoRuido = guardado.ler('ruido', 'ia');
+let micBruto = null;        // stream original do microfone (o micStream é o já tratado)
+let micTratamento = null;   // nós de áudio do tratamento (pra desmontar depois)
+let ctxRuido = null;        // AudioContext a 48 kHz (o RNNoise exige essa taxa)
+let rnnoisePronto = null;   // Promise com o binário wasm carregado
+
+function carregarRnnoise() {
+  if (!rnnoisePronto) {
+    rnnoisePronto = (async () => {
+      const lib = await import('./vendor/ruido/index.js');
+      ctxRuido = new AudioContext({ sampleRate: 48000 });
+      const [wasm] = await Promise.all([
+        lib.loadRnnoise({ url: 'vendor/ruido/rnnoise.wasm', simdUrl: 'vendor/ruido/rnnoise_simd.wasm' }),
+        ctxRuido.audioWorklet.addModule('vendor/ruido/rnnoiseWorklet.js'),
+      ]);
+      return { lib, wasm };
+    })();
+    rnnoisePronto.catch(() => { rnnoisePronto = null; });
+  }
+  return rnnoisePronto;
+}
+
+// Abre o microfone já com o tratamento escolhido. Devolve { stream, bruto, nos }.
+async function abrirMicrofone(modo) {
+  const ia = modo === 'ia' && 'audioWorklet' in AudioContext.prototype;
+  const bruto = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: modo !== 'off',
+      autoGainControl: modo !== 'off',
+      // com a IA, a supressão do navegador fica desligada (as duas juntas deixam a voz robótica)
+      noiseSuppression: modo === 'navegador',
+      channelCount: 1,
+    },
+  });
+  if (!ia) return { stream: bruto, bruto, nos: null };
+  try {
+    const { lib, wasm } = await carregarRnnoise();
+    await ctxRuido.resume();
+    const fonte = ctxRuido.createMediaStreamSource(bruto);
+    const rnn = new lib.RnnoiseWorkletNode(ctxRuido, { wasmBinary: wasm, maxChannels: 1 });
+    // filtro passa-alta: corta ronco grave (mesa batendo, vento, motor)
+    const grave = ctxRuido.createBiquadFilter();
+    grave.type = 'highpass';
+    grave.frequency.value = 80;
+    const saida = ctxRuido.createMediaStreamDestination();
+    fonte.connect(grave).connect(rnn).connect(saida);
+    return { stream: saida.stream, bruto, nos: { fonte, rnn, grave, saida } };
+  } catch (e) {
+    console.warn('RNNoise indisponível, usando o som do navegador', e);
+    toast('Supressão de ruído por IA não funcionou neste aparelho. Usando a do navegador.', 4500);
+    bruto.getTracks().forEach(t => t.stop());
+    return abrirMicrofone('navegador');
+  }
+}
+
+function fecharMicrofone() {
+  micStream?.getTracks().forEach(t => t.stop());
+  micBruto?.getTracks().forEach(t => t.stop());
+  if (micTratamento) {
+    try { micTratamento.fonte.disconnect(); micTratamento.rnn.disconnect(); micTratamento.rnn.destroy(); } catch {}
+  }
+  micStream = micBruto = micTratamento = null;
+}
+
 async function ligarMic() {
   if (micStream) return true;
-  let s;
+  let m;
   try {
-    s = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    m = await abrirMicrofone(modoRuido);
   } catch {
     toast('Sem permissão pra usar o microfone.');
     return false;
   }
-  if (!vozId || micStream) { s.getTracks().forEach(t => t.stop()); return !!micStream; }
-  micStream = s;
+  if (!vozId || micStream) {
+    m.stream.getTracks().forEach(t => t.stop()); m.bruto.getTracks().forEach(t => t.stop());
+    if (m.nos) try { m.nos.rnn.destroy(); } catch {}
+    return !!micStream;
+  }
+  micStream = m.stream; micBruto = m.bruto; micTratamento = m.nos;
   micStream.getAudioTracks().forEach(t => (t.enabled = !micMutado && !surdo));
   peers.forEach(adicionarTracksLocais);
   monitorarFala(eu.id, micStream);
   return true;
 }
+
+// Troca o tratamento no meio da chamada sem derrubar ninguém (replaceTrack nas conexões)
+async function mudarRuido(modo) {
+  modoRuido = modo;
+  guardado.salvar('ruido', modo);
+  renderRuido();
+  if (!micStream) return;
+  let m;
+  try { m = await abrirMicrofone(modo); } catch { return toast('Não deu pra reabrir o microfone.'); }
+  if (!vozId || modoRuido !== modo) {
+    m.stream.getTracks().forEach(t => t.stop()); m.bruto.getTracks().forEach(t => t.stop());
+    return;
+  }
+  const velho = micStream.getAudioTracks()[0];
+  const novo = m.stream.getAudioTracks()[0];
+  novo.enabled = !micMutado && !surdo;
+  for (const p of peers.values()) {
+    const sender = p.senders.get(velho);
+    if (!sender) continue;
+    try { await sender.replaceTrack(novo); } catch {}
+    p.senders.delete(velho);
+    p.senders.set(novo, sender);
+  }
+  const antigo = { s: micStream, b: micBruto, n: micTratamento };
+  micStream = m.stream; micBruto = m.bruto; micTratamento = m.nos;
+  antigo.s.getTracks().forEach(t => t.stop());
+  if (antigo.b !== antigo.s) antigo.b.getTracks().forEach(t => t.stop());
+  if (antigo.n) try { antigo.n.fonte.disconnect(); antigo.n.rnn.disconnect(); antigo.n.rnn.destroy(); } catch {}
+  monitorarFala(eu.id, micStream);
+  toast(modo === 'ia' ? 'Supressão de ruído por IA ligada.' : modo === 'navegador' ? 'Supressão padrão do navegador.' : 'Supressão de ruído desligada.', 2200);
+}
+
+function renderRuido() {
+  document.querySelectorAll('[data-ruido]').forEach(b => b.classList.toggle('sel', b.dataset.ruido === modoRuido));
+}
+document.querySelectorAll('[data-ruido]').forEach(b => (b.onclick = () => b.dataset.ruido !== modoRuido && mudarRuido(b.dataset.ruido)));
+renderRuido();
+if (modoRuido === 'ia') setTimeout(() => carregarRnnoise().catch(() => {}), 2000); // já deixa pronto
 
 async function alternarMic() {
   if (surdo) { surdo = false; micMutado = false; }   // desmutar também tira o ensurdecer
