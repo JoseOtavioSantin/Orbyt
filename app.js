@@ -2117,6 +2117,9 @@ function assinarChat(canalId) {
         await garantirPerfis([msg.user_id]);
         if (chatCanalId === canalId) adicionarMensagem(msg);
       })
+    .on('broadcast', { event: 'apagou' }, ({ payload }) => {
+      if (chatCanalId === canalId && payload?.id != null) removerMensagemDaTela(payload.id);
+    })
     .subscribe();
 }
 
@@ -2132,16 +2135,28 @@ function adicionarMensagem(msg) {
 
   const el = elem('div', 'mensagem' + (continua ? ' continua' : ''));
   el.dataset.msg = msg.id;
+  el.dataset.user = msg.user_id;
+  el.dataset.t = quando;
   el.title = new Date(msg.criado_em).toLocaleString('pt-BR');
   const corpo = elem('div');
   corpo.style.minWidth = '0';
-  if (!continua) {
-    const cab = elem('div', 'cab');
-    const nome = elem('span', '', p.apelido);
-    nome.style.color = p.cor;
-    nome.dataset.nomeUser = msg.user_id;
-    cab.append(nome, elem('span', 'hora', hora(msg.criado_em)));
-    corpo.appendChild(cab);
+  // o cabeçalho existe sempre (fica escondido nas mensagens agrupadas) pra poder reaparecer se a de cima for apagada
+  const cab = elem('div', 'cab');
+  const nome = elem('span', '', p.apelido);
+  nome.style.color = p.cor;
+  nome.dataset.nomeUser = msg.user_id;
+  cab.append(nome, elem('span', 'hora', hora(msg.criado_em)));
+  corpo.appendChild(cab);
+
+  // apagar: a própria mensagem, ou qualquer uma se eu for o dono da comunidade
+  if (eu && (msg.user_id === eu.id || souDono())) {
+    const acoes = elem('div', 'msg-acoes');
+    const del = elem('button', 'msg-acao perigo');
+    del.innerHTML = ic('trash', 16);
+    del.dataset.tip = msg.user_id === eu.id ? 'Apagar (Shift+clique apaga sem perguntar)' : 'Apagar mensagem (dono)';
+    del.onclick = e => apagarMensagem(msg, e.shiftKey);
+    acoes.appendChild(del);
+    el.appendChild(acoes);
   }
   if (msg.texto) {
     const txt = elem('div', 'txt');
@@ -2170,6 +2185,37 @@ $('formChat').onsubmit = async e => {
   const { error } = await sb.from('mensagens').insert({ sala_id: comunidade.id, canal_id: chatCanalId, user_id: eu.id, texto });
   if (error) { toast('Mensagem não enviada: ' + error.message); input.value = texto; }
 };
+
+/* ---------- apagar mensagem ---------- */
+async function apagarMensagem(msg, semPerguntar = false) {
+  if (!semPerguntar) {
+    const alheia = msg.user_id !== eu.id;
+    const ok = await confirmar('Apagar mensagem?',
+      (alheia ? `Mensagem de ${perfis.get(msg.user_id)?.apelido || 'outra pessoa'}. ` : '') +
+      'Ela some pra todo mundo' + (msg.anexo_url ? ', junto com a imagem' : '') + '. Não dá pra desfazer.', 'Apagar');
+    if (!ok) return;
+  }
+  const { data, error } = await sb.from('mensagens').delete().eq('id', msg.id).select('id');
+  if (error) return toast('Não deu pra apagar: ' + error.message, 5000);
+  if (!data?.length) return toast('Não deu pra apagar. Falta rodar o atualizacao-v7.sql no Supabase.', 7000);
+  removerMensagemDaTela(msg.id);
+  canalChat?.send({ type: 'broadcast', event: 'apagou', payload: { id: msg.id } });
+  if (msg.anexo_url && anexoValido(msg.anexo_url)) {
+    sb.storage.from('anexos').remove([decodeURIComponent(msg.anexo_url.slice(PREFIXO_ANEXOS.length))]);
+  }
+}
+
+function removerMensagemDaTela(id) {
+  const box = $('mensagens');
+  const el = box.querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
+  if (!el) return;
+  // se era a primeira de um grupo, a próxima vira a primeira (mostra nome e avatar)
+  const prox = el.nextElementSibling;
+  if (!el.classList.contains('continua') && prox?.classList.contains('continua')) prox.classList.remove('continua');
+  el.remove();
+  const ult = [...box.querySelectorAll('.mensagem')].pop();
+  ultimaMsg = ult ? { user: ult.dataset.user, t: +ult.dataset.t } : null;
+}
 
 /* ---------- links clicáveis ---------- */
 const RE_LINK = /\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+\.[^\s<>"']+/gi;

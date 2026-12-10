@@ -321,6 +321,16 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .mensagem:hover { background: #ffffff05; }
 .mensagem.continua { margin-top: 0; padding-top: 1px; }
 .mensagem.continua .avatar { visibility: hidden; height: 0; }
+.mensagem.continua .cab { display: none; }
+.mensagem { position: relative; }
+.msg-acoes {
+  position: absolute; top: -14px; right: 12px; display: none; gap: 2px; padding: 2px; border-radius: 8px;
+  background: var(--elev2); border: 1px solid var(--linha2); box-shadow: 0 4px 14px #0006;
+}
+.mensagem:hover .msg-acoes { display: flex; }
+.msg-acao { width: 30px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--txt2); cursor: pointer; display: grid; place-items: center; }
+.msg-acao:hover { background: #ffffff10; color: var(--txt); }
+.msg-acao.perigo:hover { background: var(--verm-suave); color: var(--verm); }
 .mensagem .avatar { width: 38px; height: 38px; font-size: 16px; }
 .mensagem .cab { font-size: 14px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
 .mensagem .hora { color: var(--sub); font-weight: 400; font-size: 11px; }
