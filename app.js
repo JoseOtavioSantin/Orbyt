@@ -1259,17 +1259,13 @@ function pintarSinal(ms) {
 
 function mostrarPing() {
   const vals = [...pingPorPessoa.values()];
-  const el = $('pvPing');
+  // o ping aparece ao passar o mouse em "Voz conectada" (como no Discord)
   if (!vozId || !vals.length) {
-    el.textContent = '';
-    el.className = 'pv-ping';
+    $('pvStatus').dataset.tip = vozId ? 'Ping: só aparece com mais alguém na call' : '';
     pintarSinal(null);
   } else {
     const media = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-    el.textContent = media + ' ms';
-    el.className = 'pv-ping ' + classePing(media);
-    el.dataset.tip = 'Seu ping com o pessoal da call (média). ' +
-      [...pingPorPessoa].map(([id, ms]) => `${membrosVoz.get(id)?.apelido || '?'}: ${ms} ms`).join(' · ');
+    $('pvStatus').dataset.tip = 'Ping: ' + media + ' ms';
     pintarSinal(media);
   }
   document.querySelectorAll('[data-ping-user]').forEach(s => {

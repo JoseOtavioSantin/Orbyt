@@ -342,10 +342,6 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 
 .painel-voz { display: flex; align-items: center; gap: 2px; padding: 10px 8px 10px 12px; border-top: 1px solid var(--linha); background: #101216; }
 .pv-info { flex: 1; min-width: 0; }
-.pv-linha2 { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pv-linha2 .pv-canal { flex: 1; min-width: 0; }
-.pv-ping { flex-shrink: 0; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; padding-right: 4px; }
-.pv-ping:empty { display: none; }
 .ping-bom { color: var(--ok); } .ping-medio { color: #f5a524; } .ping-ruim { color: var(--verm); }
 .ping-pessoa { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 4px; flex-shrink: 0; }
 .ping-pessoa:empty { display: none; }
@@ -356,7 +352,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .msg-sistema b { color: var(--txt); font-weight: 600; }
 .msg-sistema .hora { font-size: 11px; margin-left: 4px; }
 .pv-tempo { margin-left: auto; padding-right: 4px; font-weight: 600; font-size: 12px; color: var(--ok); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-.pv-status { display: flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 700; font-size: 13px; }
+.pv-status { cursor: default; display: flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 700; font-size: 13px; }
 .pv-canal { display: block; max-width: 100%; border: 0; background: none; padding: 0; margin-top: 2px; color: var(--sub); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-canal:hover { color: var(--txt); text-decoration: underline; }
 #pvSair:hover { color: var(--verm); }
