@@ -108,6 +108,9 @@ drop policy if exists "salas: membro lê"   on public.salas;
 drop policy if exists "salas: dono apaga"  on public.salas;
 create policy "salas: membro lê"  on public.salas for select to authenticated using (public.sou_membro(id));
 create policy "salas: dono apaga" on public.salas for delete to authenticated using (dono = auth.uid());
+drop policy if exists "salas: dono edita" on public.salas;
+create policy "salas: dono edita" on public.salas for update to authenticated
+  using (dono = auth.uid()) with check (dono = auth.uid());
 
 drop policy if exists "membros: membro lê" on public.salas_membros;
 drop policy if exists "membros: sai"       on public.salas_membros;

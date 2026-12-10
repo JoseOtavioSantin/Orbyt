@@ -14,8 +14,10 @@ export const ICE_SERVERS = [
 ];
 
 // Qualidades disponíveis no botão de compartilhar
+// bitrate = teto por amigo assistindo. Com 2 amigos, o seu upload precisa aguentar o dobro.
 export const QUALIDADES = {
-  '720p30':  { label: '720p · 30 fps (leve)',      width: 1280, height: 720,  fps: 30, bitrate: 2_500_000 },
-  '1080p30': { label: '1080p · 30 fps (filme)',    width: 1920, height: 1080, fps: 30, bitrate: 4_500_000 },
-  '1080p60': { label: '1080p · 60 fps (jogos)',    width: 1920, height: 1080, fps: 60, bitrate: 8_000_000 },
+  '720p30':   { label: '720p · 30 fps (leve)',     width: 1280, height: 720,  fps: 30, bitrate: 3_000_000 },
+  '1080p30':  { label: '1080p · 30 fps (filme)',   width: 1920, height: 1080, fps: 30, bitrate: 6_000_000 },
+  '1080p60':  { label: '1080p · 60 fps (jogos)',   width: 1920, height: 1080, fps: 60, bitrate: 10_000_000 },
+  'nativa60': { label: 'Nativa · 60 fps (máxima)', width: null, height: null, fps: 60, bitrate: 15_000_000 },
 };

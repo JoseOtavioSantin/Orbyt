@@ -8,20 +8,22 @@ const $ = id => document.getElementById(id);
    ESTADO
    ===================================================================== */
 let eu = null;              // { id, apelido, cor }
-let sala = null;            // linha da tabela salas
+let sala = null;            // sala aberta
+let minhasSalas = [];       // salas da barra lateral
 let canal = null;           // canal realtime da sala (presença + sinalização)
-let canalChat = null;       // canal realtime do chat (postgres_changes)
-let telaStream = null;      // minha tela
-let micStream = null;       // meu microfone
+let canalChat = null;       // canal realtime do chat
+let telaStream = null;
+let micStream = null;
 let micMutado = true;
-let focoId = null;          // tile em destaque
-let avisosAtivos = false;   // evita avisos de "entrou" na carga inicial
+let focoId = null;
+let avisosAtivos = false;
+let ultimaMsg = null;       // pra agrupar mensagens seguidas da mesma pessoa
 
-const peers = new Map();          // userId -> { pc, polite, makingOffer, ignoreOffer, fila, senders }
-const membros = new Map();        // userId -> dados de presença
-const streamsRemotos = new Map(); // userId -> Map(streamId -> MediaStream)
-const perfis = new Map();         // userId -> { apelido, cor }
-const analisadores = new Map();   // userId -> { an, data, streamId }
+const peers = new Map();
+const membros = new Map();
+const streamsRemotos = new Map();
+const perfis = new Map();
+const analisadores = new Map();
 let audioCtx = null;
 
 /* =====================================================================
@@ -35,22 +37,26 @@ function toast(texto, ms = 2600) {
   toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 const inicial = nome => (nome || '?').trim().charAt(0).toUpperCase();
+const iniciaisSala = nome => (nome || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
+function corDe(texto) {
+  const cores = ['#5b8cff', '#f04461', '#23c55e', '#f5a623', '#a66bff', '#ff4fa3', '#1abc9c', '#e67e22'];
+  let h = 0;
+  for (const c of texto || '') h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return cores[h % cores.length];
+}
 function criarAvatar(id, nome, cor, tamanho) {
   const a = document.createElement('span');
   a.className = 'avatar';
   a.dataset.av = id;
-  a.style.background = cor || '#4f8cff';
+  a.style.background = cor || '#5b8cff';
   if (tamanho) { a.style.width = a.style.height = tamanho + 'px'; a.style.fontSize = Math.round(tamanho * .45) + 'px'; }
   a.textContent = inicial(nome);
   return a;
 }
-function mostrarTela(nome) {
-  for (const t of ['telaLogin', 'telaLobby', 'telaSala']) $(t).hidden = t !== nome;
-}
 const hora = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const qualidadeAtual = () => QUALIDADES[$('selQualidade').value];
+const telaPequena = () => matchMedia('(max-width: 1100px)').matches;
 
-// Preenche o seletor de qualidade
 for (const [k, q] of Object.entries(QUALIDADES)) {
   const o = document.createElement('option');
   o.value = k; o.textContent = q.label;
@@ -58,8 +64,43 @@ for (const [k, q] of Object.entries(QUALIDADES)) {
 }
 $('selQualidade').value = '1080p30';
 
-// Navegadores só liberam áudio depois de um clique
 document.addEventListener('click', () => audioCtx?.state === 'suspended' && audioCtx.resume());
+
+/* ---------- janela de texto (substitui o prompt do navegador) ---------- */
+function pedirTexto({ titulo, descricao = '', placeholder = '', valor = '', botao = 'Salvar', maiusculas = false, max = 40, validar }) {
+  return new Promise(resolve => {
+    const dlg = $('modal'), input = $('modalInput'), erro = $('modalErro');
+    $('modalTitulo').textContent = titulo;
+    $('modalDesc').textContent = descricao;
+    $('modalDesc').hidden = !descricao;
+    $('modalOk').textContent = botao;
+    input.value = valor;
+    input.placeholder = placeholder;
+    input.maxLength = max;
+    input.className = maiusculas ? 'maiusculas' : '';
+    erro.textContent = '';
+
+    const fechar = res => {
+      $('modalForm').onsubmit = null;
+      $('modalCancelar').onclick = null;
+      dlg.onclose = null;
+      if (dlg.open) dlg.close();
+      resolve(res);
+    };
+    $('modalForm').onsubmit = e => {
+      e.preventDefault();
+      let v = input.value.trim();
+      if (maiusculas) v = v.toUpperCase();
+      const problema = validar ? validar(v) : (!v ? 'Preencha o campo.' : '');
+      if (problema) { erro.textContent = problema; input.focus(); return; }
+      fechar(v);
+    };
+    $('modalCancelar').onclick = () => fechar(null);
+    dlg.onclose = () => fechar(null);
+    dlg.showModal();
+    setTimeout(() => { input.focus(); input.select(); }, 30);
+  });
+}
 
 /* =====================================================================
    LOGIN / CADASTRO
@@ -69,7 +110,7 @@ document.querySelectorAll('.aba').forEach(b => b.onclick = () => {
   modoAuth = b.dataset.aba;
   document.querySelectorAll('.aba').forEach(x => x.classList.toggle('ativa', x === b));
   const cad = modoAuth === 'cadastrar';
-  $('authApelido').hidden = !cad;
+  $('campoApelido').hidden = !cad;
   $('authApelido').required = cad;
   $('btnAuth').textContent = cad ? 'Criar conta' : 'Entrar';
   $('authSenha').autocomplete = cad ? 'new-password' : 'current-password';
@@ -86,10 +127,10 @@ $('formAuth').onsubmit = async e => {
   try {
     if (modoAuth === 'cadastrar') {
       const { data, error } = await sb.auth.signUp({
-        email, password, options: { data: { apelido: $('authApelido').value.trim() } }
+        email, password, options: { data: { apelido: $('authApelido').value.trim() } },
       });
       if (error) throw error;
-      if (!data.session) msg.textContent = 'Conta criada! Confirme pelo link que chegou no seu e-mail e depois entre.';
+      if (!data.session) msg.textContent = 'Conta criada! Confirme pelo link no seu e-mail e depois entre.';
     } else {
       const { error } = await sb.auth.signInWithPassword({ email, password });
       if (error) throw error;
@@ -110,107 +151,227 @@ function traduzirErro(m = '') {
   return m;
 }
 
-$('btnSair').onclick = () => sb.auth.signOut();
+$('btnSair').onclick = async () => {
+  if (!confirm('Sair da sua conta?')) return;
+  await sairDaSala();
+  sb.auth.signOut();
+};
 
-// setTimeout evita travar o cliente ao chamar o Supabase dentro do callback
 sb.auth.onAuthStateChange((_ev, session) => setTimeout(() => aoMudarSessao(session), 0));
 
 async function aoMudarSessao(session) {
   if (!session) {
-    await sairDaSala(false);
+    await sairDaSala();
     eu = null;
-    mostrarTela('telaLogin');
+    $('app').hidden = true;
+    $('telaLogin').hidden = false;
     return;
   }
-  if (eu?.id === session.user.id) return; // só renovou o token
+  if (eu?.id === session.user.id) return;
 
   const { data } = await sb.from('perfis').select('apelido, cor').eq('id', session.user.id).maybeSingle();
   eu = {
     id: session.user.id,
     apelido: data?.apelido || session.user.email.split('@')[0],
-    cor: data?.cor || '#4f8cff',
+    cor: data?.cor || '#5b8cff',
   };
   perfis.set(eu.id, { apelido: eu.apelido, cor: eu.cor });
-  $('lobbyApelido').textContent = eu.apelido;
-  $('lobbyAvatar').replaceWith(Object.assign(criarAvatar(eu.id, eu.apelido, eu.cor), { id: 'lobbyAvatar' }));
+  atualizarMeuPerfil();
+
+  $('telaLogin').hidden = true;
+  $('app').hidden = false;
+  await carregarSalas();
 
   const codigoUrl = new URLSearchParams(location.search).get('sala');
   if (codigoUrl) await entrarPorCodigo(codigoUrl);
-  else abrirLobby();
+  else telaInicio();
 }
 
-/* =====================================================================
-   LOBBY
-   ===================================================================== */
-async function abrirLobby() {
-  history.replaceState(null, '', location.pathname);
-  mostrarTela('telaLobby');
-  const lista = $('listaSalas');
-  lista.innerHTML = '<p class="vazio-lista">Carregando…</p>';
-  const { data, error } = await sb.from('salas').select('*').order('criado_em', { ascending: false });
-  lista.innerHTML = '';
-  if (error) { lista.innerHTML = `<p class="vazio-lista">Erro ao carregar: ${error.message}</p>`; return; }
-  if (!data.length) { lista.innerHTML = '<p class="vazio-lista">Você ainda não está em nenhuma sala. Crie uma ou entre com um código.</p>'; return; }
-
-  for (const s of data) {
-    const item = document.createElement('div');
-    item.className = 'sala-item';
-    const h = document.createElement('h3'); h.textContent = s.nome;
-    const rod = document.createElement('div'); rod.className = 'rodape';
-    const cod = document.createElement('span'); cod.textContent = 'Código ' + s.codigo;
-    const sair = document.createElement('button');
-    sair.className = 'btn fantasma icone'; sair.title = s.dono === eu.id ? 'Apagar sala' : 'Sair da sala';
-    sair.textContent = s.dono === eu.id ? '🗑️' : '✕';
-    sair.onclick = async ev => {
-      ev.stopPropagation();
-      const dono = s.dono === eu.id;
-      if (!confirm(dono ? `Apagar a sala "${s.nome}" pra todo mundo?` : `Sair da sala "${s.nome}"?`)) return;
-      const r = dono
-        ? await sb.from('salas').delete().eq('id', s.id)
-        : await sb.from('salas_membros').delete().eq('sala_id', s.id).eq('user_id', eu.id);
-      if (r.error) toast('Erro: ' + r.error.message); else abrirLobby();
-    };
-    rod.append(cod, sair);
-    item.append(h, rod);
-    item.onclick = () => abrirSala(s);
-    lista.appendChild(item);
-  }
+function atualizarMeuPerfil() {
+  $('meuApelido').textContent = eu.apelido;
+  $('bvNome').textContent = eu.apelido;
+  const av = criarAvatar(eu.id, eu.apelido, eu.cor);
+  av.id = 'meuAvatar';
+  $('meuAvatar').replaceWith(av);
+  atualizarStatus();
 }
 
-$('btnCriarSala').onclick = async () => {
-  const nome = $('novaSalaNome').value.trim() || `Sala do ${eu.apelido}`;
-  const { data, error } = await sb.rpc('criar_sala', { p_nome: nome });
-  if (error) return toast('Erro ao criar sala: ' + error.message);
-  $('novaSalaNome').value = '';
-  abrirSala(data);
+function atualizarStatus() {
+  if (!eu) return;
+  $('meuStatus').textContent = telaStream ? '🔴 compartilhando' : sala ? `em ${sala.nome}` : 'online';
+}
+
+/* ---------- trocar apelido ---------- */
+$('btnPerfil').onclick = async () => {
+  const novo = await pedirTexto({
+    titulo: 'Seu apelido',
+    descricao: 'É assim que os amigos te veem nas salas e no chat.',
+    valor: eu.apelido, max: 24, botao: 'Salvar',
+  });
+  if (!novo || novo === eu.apelido) return;
+  const { error } = await sb.from('perfis').update({ apelido: novo }).eq('id', eu.id);
+  if (error) return toast('Não deu pra salvar: ' + error.message);
+  eu.apelido = novo;
+  perfis.set(eu.id, { apelido: novo, cor: eu.cor });
+  atualizarMeuPerfil();
+  renderMembros();
+  publicarPresenca();
+  toast('Apelido atualizado!');
 };
 
-$('btnEntrarCodigo').onclick = () => entrarPorCodigo($('codigoSala').value);
-$('codigoSala').onkeydown = e => e.key === 'Enter' && entrarPorCodigo($('codigoSala').value);
-$('novaSalaNome').onkeydown = e => e.key === 'Enter' && $('btnCriarSala').click();
+/* =====================================================================
+   SALAS (barra lateral)
+   ===================================================================== */
+async function carregarSalas() {
+  const { data, error } = await sb.from('salas').select('*').order('criado_em', { ascending: true });
+  if (error) { toast('Erro ao carregar salas: ' + error.message); return; }
+  minhasSalas = data;
+  renderRail();
+}
+
+function renderRail() {
+  const rail = $('railSalas');
+  rail.innerHTML = '';
+  for (const s of minhasSalas) {
+    const b = document.createElement('button');
+    b.className = 'rail-btn' + (sala?.id === s.id ? ' ativo' : '');
+    b.title = s.nome;
+    b.textContent = iniciaisSala(s.nome);
+    b.style.background = sala?.id === s.id ? corDe(s.id) : '';
+    b.onmouseenter = () => (b.style.background = corDe(s.id));
+    b.onmouseleave = () => (b.style.background = sala?.id === s.id ? corDe(s.id) : '');
+    b.onclick = () => { if (sala?.id !== s.id) abrirSala(s); fecharMenuMobile(); };
+    rail.appendChild(b);
+  }
+  $('btnInicio').classList.toggle('ativo', !sala);
+}
+
+async function telaInicio() {
+  await sairDaSala();
+  history.replaceState(null, '', location.pathname);
+  $('boasVindas').hidden = false;
+  $('areaSala').hidden = true;
+  $('painelSemSala').hidden = false;
+  $('painelSala').hidden = true;
+  $('btnRenomear').hidden = true;
+  $('painelTitulo').textContent = 'Tela Compartilhada';
+  $('topoTitulo').textContent = 'início';
+  $('statusConexao').textContent = '';
+  $('app').classList.add('sem-chat');
+  renderRail();
+  atualizarStatus();
+}
+
+$('btnInicio').onclick = () => { telaInicio(); fecharMenuMobile(); };
+$('btnNovaSala').onclick = $('bvCriar').onclick = criarSala;
+$('btnEntrarCodigo').onclick = $('bvEntrar').onclick = pedirCodigo;
+
+async function criarSala() {
+  const nome = await pedirTexto({
+    titulo: 'Criar sala',
+    descricao: 'Dê um nome pra sala. Dá pra trocar depois no ✏️.',
+    placeholder: 'Ex.: Jogatina da galera',
+    valor: `Sala do ${eu.apelido}`, max: 40, botao: 'Criar sala',
+  });
+  if (!nome) return;
+  const { data, error } = await sb.rpc('criar_sala', { p_nome: nome });
+  if (error) return toast('Erro ao criar sala: ' + error.message, 5000);
+  const nova = Array.isArray(data) ? data[0] : data;
+  await carregarSalas();
+  abrirSala(nova);
+  toast('Sala criada! Clique no código pra copiar o convite.');
+}
+
+async function pedirCodigo() {
+  const codigo = await pedirTexto({
+    titulo: 'Entrar com código',
+    descricao: 'Digite o código de 6 letras que seu amigo te passou.',
+    placeholder: 'ABC123', max: 6, maiusculas: true, botao: 'Entrar',
+    validar: v => (v.length === 6 ? '' : 'O código tem 6 caracteres.'),
+  });
+  if (codigo) entrarPorCodigo(codigo);
+}
 
 async function entrarPorCodigo(codigo) {
   codigo = (codigo || '').trim().toUpperCase();
-  if (codigo.length !== 6) return toast('O código tem 6 caracteres.');
   const { data, error } = await sb.rpc('entrar_sala', { p_codigo: codigo });
-  if (error) { toast('Sala não encontrada.'); abrirLobby(); return; }
-  $('codigoSala').value = '';
-  abrirSala(data);
+  if (error) { toast('Sala não encontrada.'); telaInicio(); return; }
+  const s = Array.isArray(data) ? data[0] : data;
+  await carregarSalas();
+  abrirSala(s);
 }
+
+/* ---------- renomear / sair / apagar ---------- */
+$('btnRenomear').onclick = async () => {
+  if (!sala) return;
+  const nome = await pedirTexto({ titulo: 'Renomear sala', valor: sala.nome, max: 40, botao: 'Salvar' });
+  if (!nome || nome === sala.nome) return;
+  const { data, error } = await sb.from('salas').update({ nome }).eq('id', sala.id).select();
+  if (error || !data?.length) return toast('Não deu pra renomear' + (error ? ': ' + error.message : ' (só o dono da sala pode).'), 5000);
+  aplicarNomeSala(nome);
+  canal?.send({ type: 'broadcast', event: 'sala', payload: { nome } });
+  toast('Sala renomeada!');
+};
+
+function aplicarNomeSala(nome) {
+  if (!sala) return;
+  sala.nome = nome;
+  const s = minhasSalas.find(x => x.id === sala.id);
+  if (s) s.nome = nome;
+  $('painelTitulo').textContent = nome;
+  $('topoTitulo').textContent = nome;
+  renderRail();
+  atualizarStatus();
+}
+
+$('btnRemoverSala').onclick = async () => {
+  if (!sala) return;
+  const dono = sala.dono === eu.id;
+  if (!confirm(dono ? `Apagar a sala "${sala.nome}" pra todo mundo? O chat também será apagado.` : `Sair da sala "${sala.nome}"? Ela some da sua barra (dá pra voltar com o código).`)) return;
+  const alvo = sala;
+  await sairDaSala();
+  const r = dono
+    ? await sb.from('salas').delete().eq('id', alvo.id)
+    : await sb.from('salas_membros').delete().eq('sala_id', alvo.id).eq('user_id', eu.id);
+  if (r.error) toast('Erro: ' + r.error.message);
+  await carregarSalas();
+  telaInicio();
+};
+
+/* ---------- mobile / chat ---------- */
+$('btnMenu').onclick = () => $('app').classList.toggle('menu-aberto');
+function fecharMenuMobile() { $('app').classList.remove('menu-aberto'); }
+$('btnChatToggle').onclick = () => {
+  if (!sala) return;
+  if (telaPequena()) $('app').classList.toggle('chat-aberto');
+  else $('app').classList.toggle('sem-chat');
+};
 
 /* =====================================================================
    SALA
    ===================================================================== */
 async function abrirSala(s) {
-  await sairDaSala(false);
+  await sairDaSala();
   sala = s;
   avisosAtivos = false;
-  mostrarTela('telaSala');
-  $('salaNome').textContent = s.nome;
-  $('salaCodigo').textContent = s.codigo;
+  ultimaMsg = null;
   history.replaceState(null, '', '?sala=' + s.codigo);
+
+  $('boasVindas').hidden = true;
+  $('areaSala').hidden = false;
+  $('painelSemSala').hidden = true;
+  $('painelSala').hidden = false;
+  $('btnRenomear').hidden = s.dono !== eu.id;
+  $('btnRemoverSala').textContent = s.dono === eu.id ? '🗑️ Apagar sala' : '🚪 Sair desta sala';
+  $('painelTitulo').textContent = s.nome;
+  $('topoTitulo').textContent = s.nome;
+  $('salaCodigo').textContent = s.codigo;
   $('mensagens').innerHTML = '';
+  if (!telaPequena()) $('app').classList.remove('sem-chat');
+
+  renderRail();
   atualizarBotoes();
+  atualizarStatus();
   renderMembros();
   renderPalco();
 
@@ -219,15 +380,15 @@ async function abrirSala(s) {
   conectarCanal();
 }
 
-$('salaCodigo').onclick = async () => {
+$('btnConvite').onclick = async () => {
+  if (!sala) return;
   const link = location.origin + location.pathname + '?sala=' + sala.codigo;
   try { await navigator.clipboard.writeText(link); toast('Link de convite copiado!'); }
-  catch { prompt('Copie o link de convite:', link); }
+  catch { await pedirTexto({ titulo: 'Link de convite', descricao: 'Copie e mande pros amigos:', valor: link, max: 300, botao: 'Fechar' }); }
 };
-$('btnVoltar').onclick = () => sairDaSala(true);
-$('btnSairSala').onclick = () => sairDaSala(true);
+$('btnSairSala').onclick = () => telaInicio();
 
-async function sairDaSala(voltarAoLobby) {
+async function sairDaSala() {
   if (telaStream) pararTela(false);
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; micMutado = true; }
   for (const id of [...peers.keys()]) fecharPeer(id);
@@ -238,8 +399,9 @@ async function sairDaSala(voltarAoLobby) {
   if (canalChat) { sb.removeChannel(canalChat); canalChat = null; }
   document.querySelectorAll('#palco .tile').forEach(el => el.remove());
   $('audios').innerHTML = '';
+  $('app').classList.remove('chat-aberto');
   sala = null;
-  if (voltarAoLobby) abrirLobby();
+  atualizarBotoes();
 }
 
 /* ---------- canal realtime: presença + sinalização ---------- */
@@ -260,6 +422,9 @@ function conectarCanal() {
     .on('broadcast', { event: 'sinal' }, ({ payload }) => {
       if (payload?.para === eu.id) receberSinal(payload.de, payload.dados);
     })
+    .on('broadcast', { event: 'sala' }, ({ payload }) => {
+      if (payload?.nome) { aplicarNomeSala(payload.nome); mensagemSistema(`Sala renomeada para "${payload.nome}"`); }
+    })
     .subscribe(async status => {
       if (status === 'SUBSCRIBED') {
         setConexao(true);
@@ -278,7 +443,7 @@ function setConexao(on) {
 }
 
 async function publicarPresenca() {
-  if (!canal) return;
+  if (!canal || !eu) return;
   await canal.track({
     apelido: eu.apelido,
     cor: eu.cor,
@@ -362,7 +527,7 @@ function receberSinal(de, { desc, cand }) {
       const colisao = desc.type === 'offer' && (p.makingOffer || pc.signalingState !== 'stable');
       p.ignoreOffer = !p.polite && colisao;
       if (p.ignoreOffer) return;
-      await pc.setRemoteDescription(desc);
+      await pc.setRemoteDescription({ type: desc.type, sdp: turbinarSdp(desc.sdp) });
       if (desc.type === 'offer') {
         await pc.setLocalDescription();
         enviarSinal(de, { desc: pc.localDescription.toJSON() });
@@ -378,9 +543,41 @@ function adicionarTracksLocais(p) {
   for (const stream of [telaStream, micStream]) {
     if (!stream) continue;
     for (const track of stream.getTracks()) {
-      if (!p.senders.has(track)) p.senders.set(track, p.pc.addTrack(track, stream));
+      if (p.senders.has(track)) continue;
+      const sender = p.pc.addTrack(track, stream);
+      p.senders.set(track, sender);
+      if (track.kind === 'video') preferirCodec(p.pc, sender);
     }
   }
+}
+
+// 60 fps → H264 (costuma ter aceleração por hardware, aguenta 1080p60)
+// 30 fps → VP9 (texto e detalhes bem mais nítidos no mesmo bitrate)
+function preferirCodec(pc, sender) {
+  const tr = pc.getTransceivers().find(t => t.sender === sender);
+  const codecs = RTCRtpReceiver.getCapabilities?.('video')?.codecs;
+  if (!tr?.setCodecPreferences || !codecs) return;
+  const ordem = qualidadeAtual().fps >= 60
+    ? ['video/H264', 'video/VP9', 'video/VP8', 'video/AV1']
+    : ['video/VP9', 'video/H264', 'video/VP8', 'video/AV1'];
+  const rank = c => { const i = ordem.indexOf(c.mimeType); return i < 0 ? 99 : i; };
+  try { tr.setCodecPreferences([...codecs].sort((a, b) => rank(a) - rank(b))); } catch {}
+}
+
+// Faz a conexão já começar com bitrate alto (sem isso o Chrome começa em ~300 kbps e sobe devagar)
+function turbinarSdp(sdp) {
+  const max = Math.round(qualidadeAtual().bitrate / 1000);
+  const extra = `x-google-start-bitrate=${Math.round(max * 0.6)};x-google-min-bitrate=${Math.round(max * 0.2)};x-google-max-bitrate=${max}`;
+  const pts = new Set([...sdp.matchAll(/a=rtpmap:(\d+) (VP8|VP9|H264|AV1)\/90000/g)].map(m => m[1]));
+  const comFmtp = new Set([...sdp.matchAll(/a=fmtp:(\d+) /g)].map(m => m[1]));
+  const saida = [];
+  for (const linha of sdp.split('\r\n')) {
+    const f = linha.match(/^a=fmtp:(\d+) /);
+    saida.push(f && pts.has(f[1]) && !linha.includes('x-google-') ? `${linha};${extra}` : linha);
+    const r = linha.match(/^a=rtpmap:(\d+) /);
+    if (r && pts.has(r[1]) && !comFmtp.has(r[1])) saida.push(`a=fmtp:${r[1]} ${extra}`);
+  }
+  return saida.join('\r\n');
 }
 
 function removerTrackDeTodos(track) {
@@ -402,7 +599,10 @@ function aplicarQualidade(p) {
     if (!params.encodings?.length) return;
     params.encodings[0].maxBitrate = q.bitrate;
     params.encodings[0].maxFramerate = q.fps;
-    params.degradationPreference = q.fps >= 60 ? 'maintain-framerate' : 'maintain-resolution';
+    params.encodings[0].scaleResolutionDownBy = 1;
+    params.encodings[0].priority = params.encodings[0].networkPriority = 'high';
+    // 60 fps: equilibra (antes era "só fluidez", que borrava tudo); 30 fps: nitidez sempre
+    params.degradationPreference = q.fps >= 60 ? 'balanced' : 'maintain-resolution';
     sender.setParameters(params).catch(() => {});
   });
 }
@@ -425,14 +625,14 @@ async function compartilharTela() {
   const q = qualidadeAtual();
   try {
     const s = await navigator.mediaDevices.getDisplayMedia({
-      video: { width: { ideal: q.width }, height: { ideal: q.height }, frameRate: { ideal: q.fps, max: q.fps } },
+      video: restricoesVideo(q),
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       systemAudio: 'include',
       selfBrowserSurface: 'exclude',
       surfaceSwitching: 'include',
     });
     const vt = s.getVideoTracks()[0];
-    if ('contentHint' in vt) vt.contentHint = q.fps >= 60 ? 'motion' : 'detail';
+    if ('contentHint' in vt) vt.contentHint = 'detail'; // "motion" fazia o navegador sacrificar a nitidez
     vt.onended = () => pararTela(true); // botão "Parar compartilhamento" do navegador
 
     telaStream = s;
@@ -445,6 +645,12 @@ async function compartilharTela() {
   } catch (e) {
     if (e.name !== 'NotAllowedError') toast('Não foi possível compartilhar: ' + e.message);
   }
+}
+
+function restricoesVideo(q) {
+  const v = { frameRate: { ideal: q.fps, max: q.fps } };
+  if (q.width) { v.width = { ideal: q.width, max: q.width }; v.height = { ideal: q.height, max: q.height }; }
+  return v;
 }
 
 function pararTela(publicar) {
@@ -463,8 +669,8 @@ $('selQualidade').onchange = async () => {
   if (!telaStream) return;
   const q = qualidadeAtual();
   const vt = telaStream.getVideoTracks()[0];
-  try { await vt.applyConstraints({ width: { ideal: q.width }, height: { ideal: q.height }, frameRate: { ideal: q.fps, max: q.fps } }); } catch {}
-  if ('contentHint' in vt) vt.contentHint = q.fps >= 60 ? 'motion' : 'detail';
+  try { await vt.applyConstraints(restricoesVideo(q)); } catch {}
+  if ('contentHint' in vt) vt.contentHint = 'detail'; // "motion" fazia o navegador sacrificar a nitidez
   peers.forEach(aplicarQualidade);
   toast('Qualidade: ' + q.label);
 };
@@ -473,12 +679,14 @@ $('selQualidade').onchange = async () => {
    MICROFONE
    ===================================================================== */
 $('btnMic').onclick = alternarMic;
+$('btnMicMini').onclick = alternarMic;
 document.addEventListener('keydown', e => {
-  if (!sala || e.key.toLowerCase() !== 'm' || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  if (!sala || $('modal').open || e.key.toLowerCase() !== 'm' || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
   alternarMic();
 });
 
 async function alternarMic() {
+  if (!sala) return toast('Entre numa sala pra usar o microfone.');
   if (!micStream) {
     try {
       micStream = await navigator.mediaDevices.getUserMedia({
@@ -507,6 +715,9 @@ function atualizarBotoes() {
   $('btnMic').querySelector('span:last-child').textContent = ligado ? 'Mic ligado' : 'Microfone';
   $('btnTela').classList.toggle('ativo', !!telaStream);
   $('btnTela').querySelector('span:last-child').textContent = telaStream ? 'Parar de compartilhar' : 'Compartilhar tela';
+  $('btnMicMini').textContent = ligado ? '🎙️' : '🔇';
+  $('btnMicMini').classList.toggle('desligado', !ligado);
+  atualizarStatus();
 }
 
 /* ---------- indicador de quem está falando ---------- */
@@ -628,6 +839,61 @@ function atualizarBotaoSom(el) {
 }
 
 /* =====================================================================
+   INDICADOR DE QUALIDADE (resolução · fps · Mbps reais)
+   ===================================================================== */
+function escreverStats(tile, texto) {
+  let s = tile.querySelector('.stats');
+  if (!s) { s = document.createElement('div'); s.className = 'stats'; tile.appendChild(s); }
+  s.textContent = texto;
+}
+const motivo = { cpu: '⚠ PC no limite', bandwidth: '⚠ internet no limite', other: '⚠ limitado' };
+
+setInterval(async () => {
+  if (!sala) return;
+  const palco = $('palco');
+
+  // Telas que eu estou assistindo
+  for (const [id, p] of peers) {
+    const tile = palco.querySelector(`.tile[data-id="${id}"]`);
+    const m = membros.get(id);
+    const vt = m?.tela && streamsRemotos.get(id)?.get(m.tela)?.getVideoTracks()[0];
+    const rec = vt && p.pc.getReceivers().find(r => r.track === vt);
+    if (!tile || !rec) continue;
+    try {
+      (await rec.getStats()).forEach(r => {
+        if (r.type !== 'inbound-rtp' || r.kind !== 'video') return;
+        const ant = p.antIn;
+        const kbps = ant && r.timestamp > ant.ts ? (r.bytesReceived - ant.bytes) * 8 / (r.timestamp - ant.ts) : 0;
+        p.antIn = { bytes: r.bytesReceived, ts: r.timestamp };
+        escreverStats(tile, `${r.frameWidth || '?'}×${r.frameHeight || '?'} · ${Math.round(r.framesPerSecond || 0)} fps · ${(kbps / 1000).toFixed(1)} Mbps`);
+      });
+    } catch {}
+  }
+
+  // Minha tela: como está saindo pra cada amigo
+  const meuTile = telaStream && eu && palco.querySelector(`.tile[data-id="${eu.id}"]`);
+  if (meuTile) {
+    const vt = telaStream.getVideoTracks()[0];
+    const partes = [];
+    for (const [id, p] of peers) {
+      const snd = p.senders.get(vt);
+      if (!snd) continue;
+      try {
+        (await snd.getStats()).forEach(r => {
+          if (r.type !== 'outbound-rtp' || r.kind !== 'video') return;
+          const ant = p.antOut;
+          const kbps = ant && r.timestamp > ant.ts ? (r.bytesSent - ant.bytes) * 8 / (r.timestamp - ant.ts) : 0;
+          p.antOut = { bytes: r.bytesSent, ts: r.timestamp };
+          const lim = motivo[r.qualityLimitationReason] ? ' ' + motivo[r.qualityLimitationReason] : '';
+          partes.push(`${membros.get(id)?.apelido || '?'}: ${r.frameWidth || '?'}×${r.frameHeight || '?'} · ${Math.round(r.framesPerSecond || 0)} fps · ${(kbps / 1000).toFixed(1)} Mbps${lim}`);
+        });
+      } catch {}
+    }
+    escreverStats(meuTile, partes.length ? partes.join('   |   ') : 'Ninguém assistindo ainda');
+  }
+}, 1000);
+
+/* =====================================================================
    MEMBROS
    ===================================================================== */
 function renderMembros() {
@@ -641,11 +907,18 @@ function renderMembros() {
     const li = document.createElement('li');
     const nome = document.createElement('span');
     nome.className = 'nome';
-    nome.textContent = m.apelido + (souEu ? ' (você)' : '');
+    nome.textContent = m.apelido;
+    if (souEu) { const sm = document.createElement('small'); sm.textContent = ' (você)'; nome.appendChild(sm); }
     const ic = document.createElement('span');
     ic.className = 'icones';
-    ic.textContent = (m.tela ? '🖥️ ' : '') + (m.micOn ? '🎙️' : '🔇');
+    if (m.tela) {
+      const tag = document.createElement('span');
+      tag.className = 'tag-ao-vivo'; tag.textContent = 'AO VIVO'; tag.title = 'Compartilhando a tela';
+      ic.appendChild(tag);
+    }
+    ic.appendChild(document.createTextNode(m.micOn ? '🎙️' : '🔇'));
     li.append(criarAvatar(id, m.apelido, m.cor), nome, ic);
+    if (m.tela && !souEu) { li.style.cursor = 'pointer'; li.title = 'Ver a tela em destaque'; li.onclick = () => { focoId = id; renderPalco(); }; }
     ul.appendChild(li);
   }
   $('nOnline').textContent = lista.length;
@@ -670,6 +943,7 @@ async function carregarMensagens() {
   if (error) return;
   await garantirPerfis(data.map(m => m.user_id));
   data.reverse().forEach(adicionarMensagem);
+  if (!data.length) $('mensagens').innerHTML = '<p class="chat-vazio">Nenhuma mensagem ainda. Diga oi! 👋</p>';
 }
 
 function assinarChat() {
@@ -687,35 +961,46 @@ function assinarChat() {
 function adicionarMensagem(msg) {
   const box = $('mensagens');
   if (box.querySelector(`[data-msg="${msg.id}"]`)) return;
-  const colado = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  box.querySelector('.chat-vazio')?.remove();
+  const colado = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const p = perfis.get(msg.user_id) || { apelido: '?', cor: '#555' };
+  const quando = new Date(msg.criado_em).getTime();
+  // Mensagens seguidas da mesma pessoa (até 5 min) ficam agrupadas, como no Discord
+  const continua = ultimaMsg && ultimaMsg.user === msg.user_id && quando - ultimaMsg.t < 5 * 60 * 1000;
+  ultimaMsg = { user: msg.user_id, t: quando };
 
   const el = document.createElement('div');
-  el.className = 'mensagem';
+  el.className = 'mensagem' + (continua ? ' continua' : '');
   el.dataset.msg = msg.id;
+  el.title = new Date(msg.criado_em).toLocaleString('pt-BR');
   const corpo = document.createElement('div');
-  const cab = document.createElement('div');
-  cab.className = 'cab';
-  cab.textContent = p.apelido;
-  const h = document.createElement('span');
-  h.className = 'hora'; h.textContent = hora(msg.criado_em);
-  cab.appendChild(h);
+  corpo.style.minWidth = '0';
+  if (!continua) {
+    const cab = document.createElement('div');
+    cab.className = 'cab';
+    cab.textContent = p.apelido;
+    cab.style.color = p.cor;
+    const h = document.createElement('span');
+    h.className = 'hora'; h.textContent = hora(msg.criado_em);
+    cab.appendChild(h);
+    corpo.appendChild(cab);
+  }
   const txt = document.createElement('div');
   txt.className = 'txt'; txt.textContent = msg.texto;
-  corpo.append(cab, txt);
-  el.append(criarAvatar(msg.user_id, p.apelido, p.cor, 26), corpo);
+  corpo.appendChild(txt);
+  el.append(criarAvatar(msg.user_id, p.apelido, p.cor, 34), corpo);
   box.appendChild(el);
   if (colado || msg.user_id === eu?.id) box.scrollTop = box.scrollHeight;
 }
 
 function mensagemSistema(texto) {
   const box = $('mensagens');
+  box.querySelector('.chat-vazio')?.remove();
   const el = document.createElement('div');
-  el.className = 'sub';
-  el.style.textAlign = 'center';
-  el.style.fontSize = '12px';
+  el.className = 'msg-sistema';
   el.textContent = texto;
   box.appendChild(el);
+  ultimaMsg = null;
   box.scrollTop = box.scrollHeight;
 }
 
@@ -733,11 +1018,11 @@ $('formChat').onsubmit = async e => {
    INÍCIO
    ===================================================================== */
 if (SUPABASE_URL.includes('SEU-PROJETO') || SUPABASE_ANON_KEY.includes('COLE_AQUI')) {
-  mostrarTela('telaLogin');
+  $('telaLogin').hidden = false;
   $('authMsg').className = 'msg erro';
   $('authMsg').textContent = 'Falta configurar: preencha SUPABASE_URL e SUPABASE_ANON_KEY no arquivo config.js.';
 } else {
   const { data } = await sb.auth.getSession();
-  if (!data.session) mostrarTela('telaLogin');
-  // se tiver sessão, o onAuthStateChange cuida do resto
+  if (!data.session) $('telaLogin').hidden = false;
+  // com sessão, o onAuthStateChange abre o app
 }

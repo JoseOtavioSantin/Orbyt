@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tela Compartilhada</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <!-- ============ LOGIN ============ -->
-<section id="telaLogin" class="tela centro" hidden>
-  <div class="cartao login">
+<section id="telaLogin" class="login-fundo" hidden>
+  <div class="login">
     <div class="logo">📺</div>
     <h1>Tela Compartilhada</h1>
     <p class="sub">Assista, jogue e converse com a galera.</p>
@@ -23,99 +23,157 @@
     </div>
 
     <form id="formAuth">
-      <input id="authApelido" placeholder="Apelido (como os amigos te veem)" maxlength="24" hidden>
-      <input id="authEmail" type="email" placeholder="E-mail" required autocomplete="email">
-      <input id="authSenha" type="password" placeholder="Senha (mín. 6)" required minlength="6" autocomplete="current-password">
+      <label class="campo" id="campoApelido" hidden>
+        <span>Apelido</span>
+        <input id="authApelido" placeholder="Como os amigos vão te ver" maxlength="24">
+      </label>
+      <label class="campo">
+        <span>E-mail</span>
+        <input id="authEmail" type="email" required autocomplete="email">
+      </label>
+      <label class="campo">
+        <span>Senha</span>
+        <input id="authSenha" type="password" required minlength="6" autocomplete="current-password" placeholder="Mínimo 6 caracteres">
+      </label>
       <button type="submit" class="btn primario largo" id="btnAuth">Entrar</button>
     </form>
     <p id="authMsg" class="msg"></p>
   </div>
 </section>
 
-<!-- ============ LOBBY ============ -->
-<section id="telaLobby" class="tela" hidden>
-  <header class="topo">
-    <div class="marca">📺 Tela Compartilhada</div>
-    <div class="usuario">
-      <span class="avatar" id="lobbyAvatar"></span>
-      <span id="lobbyApelido"></span>
-      <button class="btn fantasma" id="btnSair">Sair</button>
-    </div>
-  </header>
+<!-- ============ APP (estilo Discord) ============ -->
+<div id="app" class="app" hidden>
 
-  <main class="lobby">
-    <div class="lobby-acoes">
-      <div class="cartao">
-        <h2>Nova sala</h2>
-        <p class="sub">A sala fica salva. É só voltar nela quando quiser.</p>
-        <div class="linha">
-          <input id="novaSalaNome" placeholder="Ex.: Jogatina da galera" maxlength="40">
-          <button class="btn primario" id="btnCriarSala">Criar</button>
+  <!-- Coluna 1: barra de salas -->
+  <nav class="rail">
+    <button class="rail-btn inicio" id="btnInicio" title="Início">📺</button>
+    <div class="rail-sep"></div>
+    <div id="railSalas" class="rail-salas"></div>
+    <button class="rail-btn acao" id="btnNovaSala" title="Criar sala">＋</button>
+    <button class="rail-btn acao" id="btnEntrarCodigo" title="Entrar com código">🔗</button>
+  </nav>
+
+  <!-- Coluna 2: painel da sala + usuário -->
+  <aside class="painel">
+    <header class="painel-topo">
+      <span id="painelTitulo" class="painel-titulo">Tela Compartilhada</span>
+      <button class="icone-btn" id="btnRenomear" title="Renomear sala" hidden>✏️</button>
+    </header>
+
+    <div class="painel-conteudo">
+      <div id="painelSemSala" class="painel-vazio">
+        <p>Escolha uma sala na barra à esquerda, ou crie uma nova no <b>＋</b>.</p>
+      </div>
+
+      <div id="painelSala" hidden>
+        <div class="secao">
+          <div class="secao-titulo">Convite</div>
+          <button class="convite" id="btnConvite" title="Copiar link de convite">
+            <span id="salaCodigo" class="convite-codigo"></span>
+            <span class="convite-acao">Copiar link</span>
+          </button>
+        </div>
+
+        <div class="secao">
+          <div class="secao-titulo">Na sala — <span id="nOnline">0</span></div>
+          <ul id="listaMembros" class="membros"></ul>
+        </div>
+
+        <div class="secao">
+          <button class="link-perigo" id="btnRemoverSala"></button>
         </div>
       </div>
-      <div class="cartao">
-        <h2>Entrar com código</h2>
-        <p class="sub">Um amigo te passou um código de 6 letras?</p>
-        <div class="linha">
-          <input id="codigoSala" class="codigo-input" placeholder="CÓDIGO" maxlength="6">
-          <button class="btn primario" id="btnEntrarCodigo">Entrar</button>
-        </div>
-      </div>
     </div>
 
-    <h2 class="titulo-secao">Minhas salas</h2>
-    <div id="listaSalas" class="lista-salas"></div>
+    <!-- barra do usuário -->
+    <div class="usuario-barra">
+      <button class="usuario-info" id="btnPerfil" title="Trocar apelido">
+        <span class="avatar" id="meuAvatar"></span>
+        <span class="usuario-textos">
+          <span id="meuApelido" class="usuario-nome"></span>
+          <span id="meuStatus" class="usuario-status">online</span>
+        </span>
+      </button>
+      <button class="icone-btn" id="btnMicMini" title="Microfone (M)">🎙️</button>
+      <button class="icone-btn" id="btnSair" title="Sair da conta">⏻</button>
+    </div>
+  </aside>
+
+  <!-- Coluna 3: palco -->
+  <main class="principal">
+    <header class="principal-topo">
+      <button class="icone-btn so-mobile" id="btnMenu" title="Salas">☰</button>
+      <span class="hash">#</span>
+      <span id="topoTitulo" class="topo-titulo">início</span>
+      <span class="conexao" id="statusConexao"></span>
+      <span class="espaco"></span>
+      <button class="icone-btn" id="btnChatToggle" title="Mostrar/ocultar chat">💬</button>
+    </header>
+
+    <!-- Sem sala aberta -->
+    <section id="boasVindas" class="boas-vindas">
+      <div class="bv-icone">📺</div>
+      <h2>E aí, <span id="bvNome"></span>!</h2>
+      <p class="sub">Crie uma sala pra galera ou entre com o código que te mandaram.</p>
+      <div class="bv-acoes">
+        <button class="bv-card" id="bvCriar">
+          <span class="bv-emoji">＋</span>
+          <b>Criar sala</b>
+          <span>Fica salva pra vocês voltarem sempre</span>
+        </button>
+        <button class="bv-card" id="bvEntrar">
+          <span class="bv-emoji">🔗</span>
+          <b>Entrar com código</b>
+          <span>6 letras que um amigo te passou</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Sala aberta -->
+    <section id="areaSala" class="area-sala" hidden>
+      <div class="palco" id="palco">
+        <div class="vazio" id="palcoVazio">
+          <div class="vazio-icone">🖥️</div>
+          <p><b>Ninguém está compartilhando ainda</b></p>
+          <p class="sub">Clique em <b>Compartilhar tela</b> aqui embaixo pra começar.</p>
+        </div>
+      </div>
+
+      <footer class="controles">
+        <button class="ctrl" id="btnMic" title="Microfone (M)"><span class="ic">🎙️</span><span class="txt">Microfone</span></button>
+        <div class="ctrl-tela">
+          <select id="selQualidade" title="Qualidade da transmissão"></select>
+          <button class="ctrl destaque" id="btnTela"><span class="ic">🖥️</span><span class="txt">Compartilhar tela</span></button>
+        </div>
+        <button class="ctrl perigo" id="btnSairSala" title="Sair da sala"><span class="ic">📞</span><span class="txt">Desconectar</span></button>
+      </footer>
+    </section>
   </main>
-</section>
 
-<!-- ============ SALA ============ -->
-<section id="telaSala" class="tela sala" hidden>
-  <header class="topo">
-    <div class="marca">
-      <button class="btn fantasma icone" id="btnVoltar" title="Voltar às salas">←</button>
-      <span id="salaNome"></span>
-      <span class="chip" id="salaCodigo" title="Clique para copiar o link de convite"></span>
+  <!-- Coluna 4: chat -->
+  <aside class="chat-col" id="chatCol">
+    <header class="chat-topo">Chat</header>
+    <div id="mensagens" class="mensagens"></div>
+    <form id="formChat" class="form-chat">
+      <input id="inputChat" placeholder="Mensagem…" maxlength="1000" autocomplete="off">
+      <button class="btn-enviar" title="Enviar">➤</button>
+    </form>
+  </aside>
+</div>
+
+<!-- Janela de texto (criar/renomear/código/apelido) -->
+<dialog id="modal" class="modal">
+  <form method="dialog" id="modalForm">
+    <h3 id="modalTitulo"></h3>
+    <p id="modalDesc" class="sub"></p>
+    <input id="modalInput" autocomplete="off">
+    <p id="modalErro" class="msg erro"></p>
+    <div class="modal-botoes">
+      <button type="button" class="btn" id="modalCancelar">Cancelar</button>
+      <button type="submit" class="btn primario" id="modalOk">OK</button>
     </div>
-    <div class="conexao" id="statusConexao">● conectando…</div>
-  </header>
-
-  <div class="sala-corpo">
-    <!-- Palco com as telas -->
-    <div class="palco" id="palco">
-      <div class="vazio" id="palcoVazio">
-        <div class="vazio-icone">🖥️</div>
-        <p>Ninguém está compartilhando ainda.</p>
-        <p class="sub">Clique em <b>Compartilhar tela</b> lá embaixo pra começar.</p>
-      </div>
-    </div>
-
-    <!-- Lateral: membros + chat -->
-    <aside class="lateral">
-      <div class="bloco">
-        <h3>Na sala <span id="nOnline" class="contador">0</span></h3>
-        <ul id="listaMembros" class="membros"></ul>
-      </div>
-      <div class="bloco chat">
-        <h3>Chat</h3>
-        <div id="mensagens" class="mensagens"></div>
-        <form id="formChat" class="form-chat">
-          <input id="inputChat" placeholder="Mensagem…" maxlength="1000" autocomplete="off">
-          <button class="btn primario icone" title="Enviar">➤</button>
-        </form>
-      </div>
-    </aside>
-  </div>
-
-  <!-- Barra de controles -->
-  <footer class="controles">
-    <button class="ctrl" id="btnMic" title="Microfone (M)"><span class="ic">🎙️</span><span>Microfone</span></button>
-    <div class="ctrl-grupo">
-      <select id="selQualidade" title="Qualidade da transmissão"></select>
-      <button class="ctrl destaque" id="btnTela" title="Compartilhar tela"><span class="ic">🖥️</span><span>Compartilhar tela</span></button>
-    </div>
-    <button class="ctrl perigo" id="btnSairSala" title="Sair da sala"><span class="ic">📞</span><span>Sair</span></button>
-  </footer>
-</section>
+  </form>
+</dialog>
 
 <div id="toast" class="toast"></div>
 <div id="audios" hidden></div>
