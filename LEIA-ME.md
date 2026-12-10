@@ -29,6 +29,8 @@ Depois, no Supabase, em **Authentication → URL Configuration**, coloque o ende
 - Clique no nome da comunidade (no topo do painel) para convidar, criar canais de texto/voz, renomear, apagar ou sair.
   O dono também renomeia/apaga cada canal passando o mouse sobre ele.
 - **Canal de texto**: chat salvo. **Canal de voz**: clique nele para entrar. Quem está em cada canal aparece embaixo dele.
+  Enquanto ninguém transmite, você continua no último canal de texto (com a voz conectada); quando alguém
+  compartilha a tela, o app mostra as telas sozinho e volta pro chat quando a transmissão acaba.
 - Na chamada: microfone (tecla **M**), ensurdecer, qualidade, **Compartilhar tela**, **volume geral** e desconectar.
   O canal de voz também tem um chat próprio (o botão de balão no topo mostra/esconde).
 - **Volume por pessoa**: clique em alguém no canal de voz (no painel ou no palco). Cada tela compartilhada tem

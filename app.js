@@ -29,6 +29,7 @@ let micStream = null;
 let micMutado = guardado.ler('micMutado', true);
 let surdo = false;
 let focoId = null;
+let numTelas = 0;           // quantas telas estão sendo transmitidas no meu canal de voz
 let ultimaMsg = null;       // pra agrupar mensagens seguidas da mesma pessoa
 let chatLateral = guardado.ler('chatLateral', true) && !matchMedia('(max-width: 1100px)').matches;
 let volumeGeral = guardado.ler('volumeGeral', 1);
@@ -553,11 +554,19 @@ async function selecionarCanal(id) {
   } else {
     if (vozId !== id) await entrarNaVoz(id);
     if (vistoId !== id) return;
+    // ninguém transmitindo: fica no chat de texto (a voz continua conectada)
+    if (!numTelas) { irParaUltimoTexto(); return; }
     mostrarView('voz');
   }
   atualizarTopo();
   renderCanais();
   abrirChat(c);
+}
+
+function irParaUltimoTexto() {
+  if (!comunidade) return;
+  const t = canalDe(guardado.ler('ultimoCanal', {})[comunidade.id]) || canais.find(c => c.tipo === 'texto');
+  if (t) selecionarCanal(t.id); else mostrarSemCanal();
 }
 
 function mostrarView(nome) {
@@ -761,14 +770,12 @@ function sairDaVoz({ publicar = true, navegar = true } = {}) {
   focoId = null;
   vozId = null;
   telasMudas.clear();
+  numTelas = 0;
   $('telas').innerHTML = '';
   $('audios').innerHTML = '';
   bip('sair');
   if (publicar) publicarPresenca();
-  if (navegar && comunidade && canalDe(vistoId)?.tipo === 'voz') {
-    const t = canalDe(guardado.ler('ultimoCanal', {})[comunidade.id]) || canais.find(c => c.tipo === 'texto');
-    if (t) selecionarCanal(t.id); else mostrarSemCanal();
-  }
+  if (navegar && comunidade && canalDe(vistoId)?.tipo === 'voz') irParaUltimoTexto();
   atualizarBotoes();
   renderTudo();
 }
@@ -1255,6 +1262,14 @@ function renderPalco() {
   });
   renderParticipantes();
   aplicarVolumes();
+
+  // Alguém começou a transmitir → mostra as telas; acabou → volta pro último canal de texto
+  const antes = numTelas;
+  numTelas = desejados.size;
+  if (vozId && comunidade) {
+    if (!antes && numTelas && canalDe(vistoId)?.tipo === 'texto') selecionarCanal(vozId);
+    else if (antes && !numTelas && vistoId === vozId) irParaUltimoTexto();
+  }
 }
 
 function iconesEstado(m, id) {
