@@ -1561,6 +1561,8 @@ function musicaTerminou() {
 }
 
 function pararMusica() {
+  fecharResultados('resMusica');
+  fecharResultados('pmResultados');
   musica = musicaVazia();
   ytCarregado = null;
   try { ytPlayer?.destroy(); } catch {}
@@ -1641,24 +1643,115 @@ $('pmBarra').onchange = () => {
   if (dur) publicarMusica({ pos: ($('pmBarra').value / 1000) * dur });
 };
 
-$('pmAdd').onsubmit = async e => {
-  e.preventDefault();
-  const campo = $('pmLink');
-  const video = idDoYoutube(campo.value);
-  if (!video) return toast('Cole um link de vídeo do YouTube (youtube.com/watch?v=… ou youtu.be/…).', 4000);
+// Põe um vídeo na fila (se não tiver nada tocando, toca direto)
+async function adicionarMusica(video, meta = null) {
+  if (!vozId) return toast('Entre num canal de voz pra tocar música na call.', 3500);
   if (musica.fila.length >= 100) return toast('A fila está cheia (100 músicas).');
-  campo.value = '';
-  // título e canal pela mesma função da prévia de links
-  const d = await buscarPrevia('https://www.youtube.com/watch?v=' + video);
+  let d = meta;
+  if (!d?.titulo) {
+    // título e canal pela mesma função da prévia de links
+    const p = await buscarPrevia('https://www.youtube.com/watch?v=' + video);
+    d = { titulo: p?.titulo, canal: (p?.descricao || '').replace(/^Canal: /, '') };
+  }
   if (!vozId) return;
   const item = {
     id: crypto.randomUUID(), video, titulo: d?.titulo || 'Vídeo do YouTube',
-    canal: (d?.descricao || '').replace(/^Canal: /, ''), thumb: `https://i.ytimg.com/vi/${video}/mqdefault.jpg`, por: eu.id,
+    canal: d?.canal || '', thumb: `https://i.ytimg.com/vi/${video}/mqdefault.jpg`, por: eu.id,
   };
   const vazia = !musica.fila.length;
   publicarMusica(vazia ? { fila: [item], pos: 0, tocando: true } : { fila: [...musica.fila, item] });
-  if (!vazia) toast('Adicionada à fila: ' + item.titulo, 2500);
+  toast((vazia ? 'Tocando agora: ' : `Na fila (#${musica.fila.length - 1}): `) + item.titulo, 2800);
+}
+
+/* ---------- busca de música (/m no chat ou o campo do painel) ---------- */
+const ERROS_BUSCA = {
+  'sem-chave': 'A busca por nome ainda não foi ligada (falta a chave YOUTUBE_API_KEY na Vercel). Por enquanto, cole o link do YouTube.',
+  'cota': 'Acabaram as buscas do YouTube por hoje. Cole o link do vídeo que funciona igual.',
+  'chave-invalida': 'A chave do YouTube configurada na Vercel não está funcionando.',
+  'falha': 'Não deu pra buscar agora. Tente de novo.',
 };
+const buscas = new Map(); // cache da sessão: termo -> resposta
+
+function buscarMusicas(q) {
+  const chave = q.toLowerCase();
+  if (!buscas.has(chave)) {
+    buscas.set(chave, fetch('/api/buscar?q=' + encodeURIComponent(q))
+      .then(r => r.json()).catch(() => ({ erro: 'falha' }))
+      .then(r => { if (r.erro) buscas.delete(chave); return r; }));
+  }
+  return buscas.get(chave);
+}
+
+const resultadosAbertos = { resMusica: null, pmResultados: null }; // caixa -> lista de resultados
+
+function fecharResultados(caixa) {
+  resultadosAbertos[caixa] = null;
+  $(caixa).hidden = true;
+  $(caixa).innerHTML = '';
+}
+
+// Busca e mostra 5 opções numeradas na caixa (só quem buscou vê)
+async function mostrarResultados(caixa, q) {
+  if (!vozId) return toast('Entre num canal de voz pra tocar música na call.', 3500);
+  const box = $(caixa);
+  box.hidden = false;
+  box.innerHTML = '';
+  box.appendChild(elem('div', 'rm-carregando', `Procurando "${q}" no YouTube…`));
+  const r = await buscarMusicas(q);
+  if (box.hidden) return; // fechou enquanto buscava
+  if (r.erro || !r.resultados?.length) {
+    fecharResultados(caixa);
+    return toast(r.erro ? ERROS_BUSCA[r.erro] || ERROS_BUSCA.falha : `Nada encontrado pra "${q}".`, 6000);
+  }
+  resultadosAbertos[caixa] = r.resultados;
+  box.innerHTML = '';
+  const topo = elem('div', 'rm-topo');
+  topo.innerHTML = ic('music', 14);
+  topo.append(elem('b', '', `"${q}"`), elem('span', 'rm-so-voce', 'só você vê isso'));
+  const x = elem('button');
+  x.type = 'button';
+  x.title = 'Fechar (Esc)';
+  x.innerHTML = ic('x', 14);
+  x.onclick = () => fecharResultados(caixa);
+  topo.appendChild(x);
+  box.appendChild(topo);
+  r.resultados.forEach((m, i) => {
+    const b = elem('button', 'rm-item');
+    b.type = 'button';
+    const img = document.createElement('img');
+    img.src = `https://i.ytimg.com/vi/${m.video}/mqdefault.jpg`; img.alt = ''; img.loading = 'lazy';
+    const t = elem('div', 'rm-txt');
+    t.append(elem('b', '', m.titulo), elem('span', '', [m.canal, m.ao_vivo ? 'AO VIVO' : m.duracao ? fmtTempo(m.duracao) : ''].filter(Boolean).join(' · ')));
+    b.append(elem('span', 'rm-num', String(i + 1)), img, t);
+    b.title = m.titulo;
+    b.onclick = () => escolherResultado(caixa, i);
+    box.appendChild(b);
+  });
+  box.appendChild(elem('div', 'rm-dica', 'Digite o número (1 a 5) e Enter, ou clique. Esc fecha.'));
+  const box2 = $('mensagens');
+  box2.scrollTop = box2.scrollHeight;
+}
+
+function escolherResultado(caixa, i) {
+  const m = resultadosAbertos[caixa]?.[i];
+  if (!m) return false;
+  fecharResultados(caixa);
+  adicionarMusica(m.video, { titulo: m.titulo, canal: m.canal });
+  return true;
+}
+
+$('pmAdd').onsubmit = async e => {
+  e.preventDefault();
+  const campo = $('pmLink');
+  const texto = campo.value.trim();
+  if (!texto) return;
+  if (/^[1-5]$/.test(texto) && resultadosAbertos.pmResultados) { campo.value = ''; escolherResultado('pmResultados', +texto - 1); return; }
+  campo.value = '';
+  const video = idDoYoutube(texto);
+  if (video) { fecharResultados('pmResultados'); return adicionarMusica(video); }
+  mostrarResultados('pmResultados', texto);
+};
+$('pmLink').addEventListener('keydown', e => { if (e.key === 'Escape') fecharResultados('pmResultados'); });
 
 // a cada segundo: atualiza o tempo e corrige quem ficou fora de sincronia
 setInterval(() => {
@@ -2342,6 +2435,7 @@ async function abrirChat(c) {
 
 function fecharChat() {
   tirarAnexo();
+  fecharResultados('resMusica');
   if (canalChat) { sb.removeChannel(canalChat); canalChat = null; }
   chatCanalId = null;
   ultimaMsg = null;
@@ -2451,6 +2545,22 @@ $('formChat').onsubmit = async e => {
   const input = $('inputChat');
   const texto = input.value.trim();
   if ((!texto && !anexoPendente) || !comunidade || !chatCanalId || enviandoAnexo) return;
+  // escolhendo uma das opções da busca de música
+  if (/^[1-5]$/.test(texto) && resultadosAbertos.resMusica && !anexoPendente) {
+    input.value = '';
+    escolherResultado('resMusica', +texto - 1);
+    return;
+  }
+  // /m nome da música (ou link) -> toca na call
+  const cmd = /^\/(m|musica|música|play|p)(\s+([\s\S]*))?$/i.exec(texto);
+  if (cmd && !anexoPendente) {
+    const q = (cmd[3] || '').trim();
+    if (!q) return toast('Use: /m nome da música (ou um link do YouTube).', 3500);
+    input.value = '';
+    const video = idDoYoutube(q);
+    if (video) { fecharResultados('resMusica'); return adicionarMusica(video); }
+    return mostrarResultados('resMusica', q);
+  }
   if (anexoPendente) return enviarComImagem(texto);
   input.value = '';
   const { error } = await sb.from('mensagens').insert({ sala_id: comunidade.id, canal_id: chatCanalId, user_id: eu.id, texto });
@@ -2641,6 +2751,15 @@ function tirarAnexo() {
 $('apRemover').onclick = tirarAnexo;
 $('btnAnexar').onclick = () => $('inputAnexo').click();
 $('inputAnexo').onchange = () => { const f = $('inputAnexo').files[0]; $('inputAnexo').value = ''; prepararAnexo(f); };
+
+$('inputChat').addEventListener('keydown', e => {
+  if (!resultadosAbertos.resMusica) return;
+  if (e.key === 'Escape') { e.preventDefault(); fecharResultados('resMusica'); return; }
+  if (/^[1-5]$/.test(e.key) && !$('inputChat').value && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault();
+    escolherResultado('resMusica', +e.key - 1);
+  }
+});
 
 // colar imagem (Ctrl+V) no campo do chat
 $('inputChat').addEventListener('paste', e => {

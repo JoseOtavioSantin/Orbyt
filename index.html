@@ -156,8 +156,9 @@
           </div>
         </div>
         <ol class="pm-fila" id="pmFila"></ol>
+        <div class="res-musica compacto" id="pmResultados" hidden></div>
         <form class="pm-add" id="pmAdd">
-          <input id="pmLink" placeholder="Cole um link do YouTube" autocomplete="off">
+          <input id="pmLink" placeholder="Nome da música ou link do YouTube" autocomplete="off">
           <button class="pm-btn primario" data-tip="Adicionar à fila"><i data-ic="plus" data-tam="16"></i></button>
         </form>
       </div>
@@ -231,6 +232,7 @@
         <div class="chat" id="chatCol">
           <header class="chat-topo"><i data-ic="chat" data-tam="16"></i><span id="chatTitulo">Chat</span></header>
           <div id="mensagens" class="mensagens"></div>
+          <div class="res-musica" id="resMusica" hidden></div>
           <div class="anexo-pendente" id="anexoPendente" hidden>
             <div class="ap-thumb" id="apThumb"></div>
             <div class="ap-info"><b id="apNome"></b><span id="apTam"></span></div>
@@ -239,7 +241,7 @@
           <form id="formChat" class="form-chat">
             <button type="button" class="btn-anexar" id="btnAnexar" data-tip="Enviar imagem (até 35 MB)"><i data-ic="imagePlus" data-tam="20"></i></button>
             <input type="file" id="inputAnexo" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" hidden>
-            <input id="inputChat" placeholder="Mensagem…" maxlength="2000" autocomplete="off">
+            <input id="inputChat" placeholder="Mensagem… (/m nome da música pra tocar na call)" maxlength="2000" autocomplete="off">
             <button class="btn-enviar" title="Enviar"><i data-ic="send" data-tam="18"></i></button>
           </form>
         </div>

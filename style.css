@@ -266,6 +266,37 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .estado-icones .assistindo { color: var(--txt2); display: inline-flex; }
 .tag-ao-vivo { background: var(--verm); color: #fff; font-size: 9px; font-weight: 800; padding: 2px 5px; border-radius: 4px; letter-spacing: .06em; }
 
+/* ---------- resultados da busca de música (/m) ---------- */
+.res-musica {
+  margin: 0 16px 8px; padding: 10px; border-radius: 12px; background: var(--elev); border: 1px solid var(--linha2);
+  box-shadow: 0 8px 24px #0005; display: flex; flex-direction: column; gap: 4px;
+}
+.res-musica[hidden] { display: none; }
+.rm-topo { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); padding: 0 2px 4px; }
+.rm-topo b { color: var(--txt); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-topo .rm-so-voce { margin-left: auto; flex-shrink: 0; }
+.rm-topo button { border: 0; background: none; color: var(--sub); cursor: pointer; display: grid; padding: 2px; border-radius: 4px; }
+.rm-topo button:hover { color: var(--txt); }
+.rm-item {
+  display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--txt); text-align: left; cursor: pointer; font: inherit; width: 100%;
+}
+.rm-item:hover, .rm-item:focus-visible { background: #ffffff0d; outline: none; }
+.rm-num {
+  width: 22px; height: 22px; border-radius: 6px; background: #8e6bff; color: #fff; font-size: 12px; font-weight: 700;
+  display: grid; place-items: center; flex-shrink: 0;
+}
+.rm-item img { width: 64px; height: 36px; object-fit: cover; border-radius: 5px; background: #000; flex-shrink: 0; }
+.rm-txt { min-width: 0; display: flex; flex-direction: column; }
+.rm-txt b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-txt span { font-size: 11.5px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-dica { font-size: 11px; color: var(--sub); padding: 4px 2px 0; }
+.rm-carregando { font-size: 12.5px; color: var(--sub); padding: 8px 4px; }
+.chat-lado .res-musica { margin: 0 12px 8px; }
+.res-musica.compacto { margin: 0; padding: 6px; box-shadow: none; }
+.res-musica.compacto .rm-item img { width: 48px; height: 27px; }
+.res-musica.compacto .rm-topo .rm-so-voce, .res-musica.compacto .rm-dica { display: none; }
+
 /* ---------- música na call ---------- */
 .painel-musica { border-top: 1px solid var(--linha); background: #0f1115; padding: 8px 10px 10px; }
 .painel-musica[hidden] { display: none; }

@@ -45,6 +45,11 @@ Todo mundo da call pode tocar, pausar, pular, arrastar a barra e tirar da fila. 
 cada pessoa toca o vídeo no próprio player do YouTube e o Orbyt mantém todos no mesmo ponto.
 O volume da música é só seu (e ensurdecer cala a música também).
 
+**Buscar pelo nome:** no chat, `/m nome da música` mostra 5 opções (só pra você); digite 1 a 5 e Enter
+ou clique. O campo do painel de música também aceita o nome. Pra isso funcionar, crie uma chave da
+**YouTube Data API v3** no Google Cloud e coloque na Vercel em *Settings > Environment Variables* com o nome
+`YOUTUBE_API_KEY` (depois faça um Redeploy). A cota grátis dá ~100 buscas novas por dia; links colados não gastam cota.
+
 ## App para Windows (.exe)
 O app desktop fica na pasta `desktop/` (Electron). Ele abre o site publicado na Vercel, então
 **todo push na main já chega no app**, sem gerar outro instalador. O que ele tem a mais que o navegador:
@@ -80,6 +85,7 @@ adicione no `ICE_SERVERS` do `config.js` (há um exemplo comentado lá).
 | `atualizacao-v6.sql` | Imagens no chat (até 35 MB) |
 | `atualizacao-v7.sql` | Apagar mensagens (a sua, ou qualquer uma se for o dono) |
 | `api/previa.js` | Função da Vercel que monta a prévia dos links do chat |
+| `api/buscar.js` | Função da Vercel que busca músicas no YouTube (`/m`) |
 | `assets/logo.svg` | Logo do Orbyt |
 | `vendor/ruido/` | Supressão de ruído por IA (RNNoise em WebAssembly, licença MIT) |
 | `desktop/` | App para Windows (Electron) |
