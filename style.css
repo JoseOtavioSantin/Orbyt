@@ -259,3 +259,47 @@ input:focus, select:focus { border-color: var(--acc); box-shadow: 0 0 0 3px #5b8
   .palco { grid-template-columns: 1fr; padding: 10px; }
   .ctrl .txt { display: none; }
 }
+
+/* ---------- ícones SVG ---------- */
+[data-ic] { display: inline-flex; align-items: center; justify-content: center; font-style: normal; }
+.svg-ic { display: block; flex-shrink: 0; }
+.icone-btn { display: inline-flex; align-items: center; justify-content: center; }
+.rail-btn [data-ic] { pointer-events: none; }
+.hash { display: inline-flex; color: var(--sub); }
+.bv-icone { color: var(--acc); margin-bottom: 10px; }
+.bv-emoji { display: inline-flex; }
+.secao-titulo { display: flex; align-items: center; gap: 6px; }
+.convite-acao { display: inline-flex; align-items: center; gap: 5px; }
+.link-perigo { display: inline-flex; align-items: center; gap: 6px; }
+.ctrl .ic { display: inline-flex; }
+.ctrl.mutado { color: #ffb3c0; }
+.ctrl.mutado .ic { color: var(--verm); filter: none; opacity: 1; }
+.sel-ic { display: inline-flex; color: var(--sub); padding-left: 10px; }
+.ctrl-tela select { padding-left: 4px; }
+.btn-enviar { display: inline-flex; align-items: center; justify-content: center; }
+.membros .icones { align-items: center; }
+.mic-on { color: var(--ok); display: inline-flex; }
+.mic-off { color: var(--verm); display: inline-flex; opacity: .85; }
+.tile .acoes button { display: inline-flex; align-items: center; justify-content: center; padding: 7px; }
+.chat-topo { gap: 8px; }
+
+/* ---------- chat no centro (ninguém transmitindo) ---------- */
+.app.chat-no-centro { grid-template-columns: 72px 240px 1fr; }
+.chat-col.central {
+  position: static; display: flex !important; flex: 1; width: 100%; min-height: 0;
+  background: transparent; border-left: 0; box-shadow: none;
+}
+.chat-col.central > * { width: 100%; max-width: 900px; margin-left: auto; margin-right: auto; }
+.chat-col.central .chat-topo { border-bottom: 1px solid var(--borda); }
+.chat-col.central .mensagens { padding: 18px 16px; }
+.chat-col.central .form-chat { padding: 12px 16px 4px; }
+.chat-col.central .form-chat input { padding: 14px 16px; font-size: 15px; }
+.chat-aviso { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-aviso b { color: var(--txt); }
+
+@media (max-width: 760px) {
+  .app.chat-no-centro { grid-template-columns: 1fr; }
+  .chat-aviso { display: none; }
+}
+.icone-btn.so-mobile { display: none; }
+@media (max-width: 760px) { .icone-btn.so-mobile { display: inline-flex; } }

@@ -46,23 +46,23 @@
 
   <!-- Coluna 1: barra de salas -->
   <nav class="rail">
-    <button class="rail-btn inicio" id="btnInicio" title="Início">📺</button>
+    <button class="rail-btn inicio" id="btnInicio" title="Início"><i data-ic="tv" data-tam="24"></i></button>
     <div class="rail-sep"></div>
     <div id="railSalas" class="rail-salas"></div>
-    <button class="rail-btn acao" id="btnNovaSala" title="Criar sala">＋</button>
-    <button class="rail-btn acao" id="btnEntrarCodigo" title="Entrar com código">🔗</button>
+    <button class="rail-btn acao" id="btnNovaSala" title="Criar sala"><i data-ic="plus" data-tam="24"></i></button>
+    <button class="rail-btn acao" id="btnEntrarCodigo" title="Entrar com código"><i data-ic="link" data-tam="22"></i></button>
   </nav>
 
   <!-- Coluna 2: painel da sala + usuário -->
   <aside class="painel">
     <header class="painel-topo">
       <span id="painelTitulo" class="painel-titulo">Tela Compartilhada</span>
-      <button class="icone-btn" id="btnRenomear" title="Renomear sala" hidden>✏️</button>
+      <button class="icone-btn" id="btnRenomear" title="Renomear sala" hidden><i data-ic="pencil" data-tam="16"></i></button>
     </header>
 
     <div class="painel-conteudo">
       <div id="painelSemSala" class="painel-vazio">
-        <p>Escolha uma sala na barra à esquerda, ou crie uma nova no <b>＋</b>.</p>
+        <p>Escolha uma sala na barra à esquerda, ou crie uma nova no <b>+</b>.</p>
       </div>
 
       <div id="painelSala" hidden>
@@ -70,12 +70,12 @@
           <div class="secao-titulo">Convite</div>
           <button class="convite" id="btnConvite" title="Copiar link de convite">
             <span id="salaCodigo" class="convite-codigo"></span>
-            <span class="convite-acao">Copiar link</span>
+            <span class="convite-acao"><i data-ic="copy" data-tam="14"></i> Copiar link</span>
           </button>
         </div>
 
         <div class="secao">
-          <div class="secao-titulo">Na sala — <span id="nOnline">0</span></div>
+          <div class="secao-titulo"><i data-ic="users" data-tam="14"></i> Na sala — <span id="nOnline">0</span></div>
           <ul id="listaMembros" class="membros"></ul>
         </div>
 
@@ -94,35 +94,35 @@
           <span id="meuStatus" class="usuario-status">online</span>
         </span>
       </button>
-      <button class="icone-btn" id="btnMicMini" title="Microfone (M)">🎙️</button>
-      <button class="icone-btn" id="btnSair" title="Sair da conta">⏻</button>
+      <button class="icone-btn" id="btnMicMini" title="Microfone (M)"></button>
+      <button class="icone-btn" id="btnSair" title="Sair da conta"><i data-ic="logout" data-tam="18"></i></button>
     </div>
   </aside>
 
   <!-- Coluna 3: palco -->
   <main class="principal">
     <header class="principal-topo">
-      <button class="icone-btn so-mobile" id="btnMenu" title="Salas">☰</button>
-      <span class="hash">#</span>
+      <button class="icone-btn so-mobile" id="btnMenu" title="Salas"><i data-ic="menu"></i></button>
+      <span class="hash"><i data-ic="hash" data-tam="22"></i></span>
       <span id="topoTitulo" class="topo-titulo">início</span>
       <span class="conexao" id="statusConexao"></span>
       <span class="espaco"></span>
-      <button class="icone-btn" id="btnChatToggle" title="Mostrar/ocultar chat">💬</button>
+      <button class="icone-btn" id="btnChatToggle" title="Mostrar/ocultar chat"><i data-ic="chat"></i></button>
     </header>
 
     <!-- Sem sala aberta -->
     <section id="boasVindas" class="boas-vindas">
-      <div class="bv-icone">📺</div>
+      <div class="bv-icone"><i data-ic="tv" data-tam="56"></i></div>
       <h2>E aí, <span id="bvNome"></span>!</h2>
       <p class="sub">Crie uma sala pra galera ou entre com o código que te mandaram.</p>
       <div class="bv-acoes">
         <button class="bv-card" id="bvCriar">
-          <span class="bv-emoji">＋</span>
+          <span class="bv-emoji"><i data-ic="plus" data-tam="28"></i></span>
           <b>Criar sala</b>
           <span>Fica salva pra vocês voltarem sempre</span>
         </button>
         <button class="bv-card" id="bvEntrar">
-          <span class="bv-emoji">🔗</span>
+          <span class="bv-emoji"><i data-ic="link" data-tam="26"></i></span>
           <b>Entrar com código</b>
           <span>6 letras que um amigo te passou</span>
         </button>
@@ -132,31 +132,27 @@
     <!-- Sala aberta -->
     <section id="areaSala" class="area-sala" hidden>
       <div class="palco" id="palco">
-        <div class="vazio" id="palcoVazio">
-          <div class="vazio-icone">🖥️</div>
-          <p><b>Ninguém está compartilhando ainda</b></p>
-          <p class="sub">Clique em <b>Compartilhar tela</b> aqui embaixo pra começar.</p>
-        </div>
-      </div>
+              </div>
 
       <footer class="controles">
-        <button class="ctrl" id="btnMic" title="Microfone (M)"><span class="ic">🎙️</span><span class="txt">Microfone</span></button>
+        <button class="ctrl" id="btnMic" title="Microfone (M)"><span class="ic"></span><span class="txt">Microfone</span></button>
         <div class="ctrl-tela">
+          <span class="sel-ic"><i data-ic="gauge" data-tam="18"></i></span>
           <select id="selQualidade" title="Qualidade da transmissão"></select>
-          <button class="ctrl destaque" id="btnTela"><span class="ic">🖥️</span><span class="txt">Compartilhar tela</span></button>
+          <button class="ctrl destaque" id="btnTela"><span class="ic"></span><span class="txt">Compartilhar tela</span></button>
         </div>
-        <button class="ctrl perigo" id="btnSairSala" title="Sair da sala"><span class="ic">📞</span><span class="txt">Desconectar</span></button>
+        <button class="ctrl perigo" id="btnSairSala" title="Sair da sala"><span class="ic"><i data-ic="phoneOff"></i></span><span class="txt">Desconectar</span></button>
       </footer>
     </section>
   </main>
 
   <!-- Coluna 4: chat -->
   <aside class="chat-col" id="chatCol">
-    <header class="chat-topo">Chat</header>
+    <header class="chat-topo"><i data-ic="chat" data-tam="18"></i> <span>Chat</span><span id="chatAviso" class="chat-aviso" hidden>ninguém transmitindo — clique em <b>Compartilhar tela</b> pra começar</span></header>
     <div id="mensagens" class="mensagens"></div>
     <form id="formChat" class="form-chat">
       <input id="inputChat" placeholder="Mensagem…" maxlength="1000" autocomplete="off">
-      <button class="btn-enviar" title="Enviar">➤</button>
+      <button class="btn-enviar" title="Enviar"><i data-ic="send" data-tam="18"></i></button>
     </form>
   </aside>
 </div>

@@ -1,8 +1,11 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, ICE_SERVERS, QUALIDADES } from './config.js';
+import { ic, aplicarIcones } from './icones.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = id => document.getElementById(id);
+aplicarIcones();
+window.__ic = ic; // atalho usado onde 'ic' é nome de variável local
 
 /* =====================================================================
    ESTADO
@@ -246,8 +249,24 @@ function renderRail() {
   $('btnInicio').classList.toggle('ativo', !sala);
 }
 
+// Sem ninguém transmitindo, o chat ocupa o centro; quando alguém compartilha, volta pra lateral
+function moverChat(central) {
+  const chat = $('chatCol'), app = $('app'), area = $('areaSala');
+  const noCentro = chat.parentElement === area;
+  if (central && !noCentro) area.insertBefore(chat, area.querySelector('.controles'));
+  if (!central && noCentro) app.appendChild(chat);
+  chat.classList.toggle('central', central);
+  app.classList.toggle('chat-no-centro', central);
+  $('palco').hidden = central;
+  $('chatAviso').hidden = !central;
+  $('btnChatToggle').hidden = central;
+  if (central) app.classList.remove('chat-aberto');
+  if (central !== noCentro) { const m = $('mensagens'); m.scrollTop = m.scrollHeight; }
+}
+
 async function telaInicio() {
   await sairDaSala();
+  moverChat(false);
   history.replaceState(null, '', location.pathname);
   $('boasVindas').hidden = false;
   $('areaSala').hidden = true;
@@ -362,7 +381,7 @@ async function abrirSala(s) {
   $('painelSemSala').hidden = true;
   $('painelSala').hidden = false;
   $('btnRenomear').hidden = s.dono !== eu.id;
-  $('btnRemoverSala').textContent = s.dono === eu.id ? '🗑️ Apagar sala' : '🚪 Sair desta sala';
+  $('btnRemoverSala').innerHTML = s.dono === eu.id ? `${ic('trash', 14)} Apagar sala` : `${ic('logout', 14)} Sair desta sala`;
   $('painelTitulo').textContent = s.nome;
   $('topoTitulo').textContent = s.nome;
   $('salaCodigo').textContent = s.codigo;
@@ -712,10 +731,12 @@ function atualizarBotoes() {
   const ligado = !!micStream && !micMutado;
   $('btnMic').classList.toggle('ativo', ligado);
   $('btnMic').classList.toggle('mutado', !ligado);
-  $('btnMic').querySelector('span:last-child').textContent = ligado ? 'Mic ligado' : 'Microfone';
+  $('btnMic').querySelector('.ic').innerHTML = ic(ligado ? 'mic' : 'micOff');
+  $('btnMic').querySelector('.txt').textContent = ligado ? 'Mic ligado' : 'Mic desligado';
   $('btnTela').classList.toggle('ativo', !!telaStream);
-  $('btnTela').querySelector('span:last-child').textContent = telaStream ? 'Parar de compartilhar' : 'Compartilhar tela';
-  $('btnMicMini').textContent = ligado ? '🎙️' : '🔇';
+  $('btnTela').querySelector('.ic').innerHTML = ic(telaStream ? 'shareOff' : 'share');
+  $('btnTela').querySelector('.txt').textContent = telaStream ? 'Parar de compartilhar' : 'Compartilhar tela';
+  $('btnMicMini').innerHTML = ic(ligado ? 'mic' : 'micOff', 18);
   $('btnMicMini').classList.toggle('desligado', !ligado);
   atualizarStatus();
 }
@@ -790,9 +811,13 @@ function renderPalco() {
   });
 
   if (focoId && !desejados.has(focoId)) focoId = null;
-  $('palcoVazio').hidden = desejados.size > 0;
+  moverChat(!!sala && desejados.size === 0);
   palco.classList.toggle('foco', !!focoId);
-  palco.querySelectorAll('.tile').forEach(el => el.classList.toggle('focado', el.dataset.id === focoId));
+  palco.querySelectorAll('.tile').forEach(el => {
+    el.classList.toggle('focado', el.dataset.id === focoId);
+    const f = el.querySelector('[data-a="foco"]');
+    if (f) { f.innerHTML = ic(el.dataset.id === focoId ? 'shrink' : 'expand', 16); f.title = el.dataset.id === focoId ? 'Voltar à grade' : 'Destacar'; }
+  });
 }
 
 function criarTile(id, d) {
@@ -817,10 +842,10 @@ function criarTile(id, d) {
     acoes.appendChild(som);
   }
   const foco = document.createElement('button');
-  foco.title = 'Destacar'; foco.textContent = '⤢';
+  foco.dataset.a = 'foco';
   foco.onclick = () => { focoId = focoId === id ? null : id; renderPalco(); };
   const full = document.createElement('button');
-  full.title = 'Tela cheia'; full.textContent = '⛶';
+  full.title = 'Tela cheia'; full.innerHTML = ic('fullscreen', 16);
   full.onclick = () => el.requestFullscreen?.();
   acoes.append(foco, full);
 
@@ -834,7 +859,7 @@ function atualizarBotaoSom(el) {
   const b = el.querySelector('[data-a="som"]');
   if (!b) return;
   const mudo = el.querySelector('video').muted;
-  b.textContent = mudo ? '🔇' : '🔊';
+  b.innerHTML = ic(mudo ? 'volumeOff' : 'volume', 16);
   b.title = mudo ? 'Ativar som da tela' : 'Silenciar tela';
 }
 
@@ -916,7 +941,11 @@ function renderMembros() {
       tag.className = 'tag-ao-vivo'; tag.textContent = 'AO VIVO'; tag.title = 'Compartilhando a tela';
       ic.appendChild(tag);
     }
-    ic.appendChild(document.createTextNode(m.micOn ? '🎙️' : '🔇'));
+    const micEl = document.createElement('span');
+    micEl.className = m.micOn ? 'mic-on' : 'mic-off';
+    micEl.title = m.micOn ? 'Microfone ligado' : 'Microfone desligado';
+    micEl.innerHTML = window.__ic(m.micOn ? 'mic' : 'micOff', 15);
+    ic.appendChild(micEl);
     li.append(criarAvatar(id, m.apelido, m.cor), nome, ic);
     if (m.tela && !souEu) { li.style.cursor = 'pointer'; li.title = 'Ver a tela em destaque'; li.onclick = () => { focoId = id; renderPalco(); }; }
     ul.appendChild(li);
