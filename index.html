@@ -194,8 +194,15 @@
         <div class="chat" id="chatCol">
           <header class="chat-topo"><i data-ic="chat" data-tam="16"></i><span id="chatTitulo">Chat</span></header>
           <div id="mensagens" class="mensagens"></div>
+          <div class="anexo-pendente" id="anexoPendente" hidden>
+            <div class="ap-thumb" id="apThumb"></div>
+            <div class="ap-info"><b id="apNome"></b><span id="apTam"></span></div>
+            <button type="button" class="icone-btn" id="apRemover" title="Tirar imagem"><i data-ic="x" data-tam="16"></i></button>
+          </div>
           <form id="formChat" class="form-chat">
-            <input id="inputChat" placeholder="Mensagem…" maxlength="1000" autocomplete="off">
+            <button type="button" class="btn-anexar" id="btnAnexar" data-tip="Enviar imagem (até 35 MB)"><i data-ic="imagePlus" data-tam="20"></i></button>
+            <input type="file" id="inputAnexo" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" hidden>
+            <input id="inputChat" placeholder="Mensagem…" maxlength="2000" autocomplete="off">
             <button class="btn-enviar" title="Enviar"><i data-ic="send" data-tam="18"></i></button>
           </form>
         </div>
@@ -349,6 +356,16 @@
       <button class="btn" id="stCancelar">Cancelar</button>
       <button class="btn primario" id="stOk" disabled>Compartilhar</button>
     </div>
+  </div>
+</dialog>
+
+<!-- Visualizador de imagem do chat -->
+<dialog id="visorImg" class="visor">
+  <img id="visorFoto" alt="">
+  <div class="visor-barra">
+    <span id="visorNome"></span>
+    <a id="visorAbrir" target="_blank" rel="noopener noreferrer"><i data-ic="externalLink" data-tam="15"></i> Abrir original</a>
+    <button class="icone-btn" id="visorFechar" title="Fechar"><i data-ic="x"></i></button>
   </div>
 </dialog>
 

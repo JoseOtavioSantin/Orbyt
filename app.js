@@ -782,6 +782,7 @@ async function removerComunidade() {
   if (dono) canal?.send({ type: 'broadcast', event: 'apagada', payload: {} });
   if (vozCom?.id === alvo.id) sairDaVoz({ navegar: false });
   await sairDaComunidade();
+  if (dono) await limparAnexos(alvo.id);
   const r = dono
     ? await sb.from('salas').delete().eq('id', alvo.id)
     : await sb.from('salas_membros').delete().eq('sala_id', alvo.id).eq('user_id', eu.id);
@@ -957,8 +958,9 @@ async function renomearCanal(c) {
 async function apagarCanal(c) {
   const ok = await confirmar(
     c.tipo === 'voz' ? `Apagar o canal de voz "${c.nome}"?` : `Apagar o canal #${c.nome}?`,
-    'As mensagens desse canal também serão apagadas. Não dá pra desfazer.', 'Apagar canal');
+    'Todas as mensagens e imagens desse canal serão apagadas de vez. Não dá pra desfazer.', 'Apagar canal');
   if (!ok) return;
+  await limparAnexos(`${c.sala_id || comunidade.id}/${c.id}`);
   const { error } = await sb.from('canais').delete().eq('id', c.id);
   if (error) return toast('Não deu pra apagar: ' + error.message, 5000);
   avisarCanais();
@@ -2068,19 +2070,26 @@ async function abrirChat(c) {
 }
 
 function fecharChat() {
+  tirarAnexo();
   if (canalChat) { sb.removeChannel(canalChat); canalChat = null; }
   chatCanalId = null;
   ultimaMsg = null;
   $('mensagens').innerHTML = '';
 }
 
+const CAMPOS_MSG = 'id, user_id, texto, criado_em';
+const CAMPOS_ANEXO = 'anexo_url, anexo_nome, anexo_tipo, anexo_tamanho, anexo_largura, anexo_altura';
+let temAnexos = true;
+
 async function carregarMensagens(c) {
   const LIMITE = 80;
-  const { data, error } = await sb.from('mensagens')
-    .select('id, user_id, texto, criado_em')
-    .eq('canal_id', c.id)
-    .order('criado_em', { ascending: false })
-    .limit(LIMITE);
+  const buscar = campos => sb.from('mensagens').select(campos)
+    .eq('canal_id', c.id).order('criado_em', { ascending: false }).limit(LIMITE);
+  let { data, error } = await buscar(temAnexos ? CAMPOS_MSG + ', ' + CAMPOS_ANEXO : CAMPOS_MSG);
+  if (error && temAnexos && /anexo/.test(error.message)) {
+    temAnexos = false; // banco sem a atualizacao-v6.sql
+    ({ data, error } = await buscar(CAMPOS_MSG));
+  }
   if (chatCanalId !== c.id) return;
   if (error) { toast('Erro ao carregar o chat: ' + error.message); return; }
   await garantirPerfis(data.map(m => m.user_id));
@@ -2134,7 +2143,16 @@ function adicionarMensagem(msg) {
     cab.append(nome, elem('span', 'hora', hora(msg.criado_em)));
     corpo.appendChild(cab);
   }
-  corpo.appendChild(elem('div', 'txt', msg.texto));
+  if (msg.texto) {
+    const txt = elem('div', 'txt');
+    txt.appendChild(linkificar(msg.texto));
+    corpo.appendChild(txt);
+  }
+  if (msg.anexo_url && anexoValido(msg.anexo_url)) corpo.appendChild(criarAnexoImg(msg));
+  else if (msg.texto) {
+    // prévia dos 2 primeiros links (como no Discord)
+    for (const url of linksDe(msg.texto).slice(0, 2)) adicionarPrevia(corpo, url);
+  }
   const av = criarAvatar(msg.user_id, p.apelido, p.cor);
   delete av.dataset.av; // avatar do chat não pisca quando a pessoa fala
   el.append(av, corpo);
@@ -2146,11 +2164,244 @@ $('formChat').onsubmit = async e => {
   e.preventDefault();
   const input = $('inputChat');
   const texto = input.value.trim();
-  if (!texto || !comunidade || !chatCanalId) return;
+  if ((!texto && !anexoPendente) || !comunidade || !chatCanalId || enviandoAnexo) return;
+  if (anexoPendente) return enviarComImagem(texto);
   input.value = '';
   const { error } = await sb.from('mensagens').insert({ sala_id: comunidade.id, canal_id: chatCanalId, user_id: eu.id, texto });
   if (error) { toast('Mensagem não enviada: ' + error.message); input.value = texto; }
 };
+
+/* ---------- links clicáveis ---------- */
+const RE_LINK = /\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+\.[^\s<>"']+/gi;
+
+// tira pontuação do fim que quase nunca faz parte do link ("veja https://x.com/a." / "(https://x.com)")
+function aparar(url) {
+  let u = url;
+  while (/[.,;:!?'")\]]$/.test(u)) {
+    if (u.endsWith(')') && (u.match(/\(/g) || []).length >= (u.match(/\)/g) || []).length) break;
+    u = u.slice(0, -1);
+  }
+  return u;
+}
+const hrefDe = u => (/^https?:\/\//i.test(u) ? u : 'https://' + u);
+
+function linkificar(texto) {
+  const frag = document.createDocumentFragment();
+  let ult = 0;
+  for (const m of texto.matchAll(RE_LINK)) {
+    const url = aparar(m[0]);
+    if (m.index > ult) frag.append(texto.slice(ult, m.index));
+    const a = document.createElement('a');
+    a.href = hrefDe(url);
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer nofollow';
+    a.textContent = url;
+    frag.append(a);
+    ult = m.index + url.length;
+  }
+  if (ult < texto.length) frag.append(texto.slice(ult));
+  return frag;
+}
+const linksDe = texto => [...new Set([...texto.matchAll(RE_LINK)].map(m => hrefDe(aparar(m[0]))))];
+
+/* ---------- prévia de link (função /api/previa na Vercel) ---------- */
+const previas = new Map(); // url -> Promise com os dados
+
+function buscarPrevia(url) {
+  if (!previas.has(url)) {
+    previas.set(url, fetch('/api/previa?url=' + encodeURIComponent(url))
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => (d && !d.erro && (d.titulo || d.imagem) ? d : null))
+      .catch(() => null));
+  }
+  return previas.get(url);
+}
+
+const https = u => typeof u === 'string' && /^https:\/\//i.test(u) && !/["'\\\s]/.test(u);
+
+async function adicionarPrevia(corpo, url) {
+  const d = await buscarPrevia(url);
+  if (!d || !corpo.isConnected) return;
+  const box = $('mensagens');
+  const colado = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+
+  // link direto de imagem: mostra a imagem
+  if (d.tipo === 'imagem' && https(d.imagem)) {
+    corpo.appendChild(criarAnexoImg({ anexo_url: d.imagem, anexo_nome: d.site, externo: true }));
+  } else {
+    const card = elem('div', 'previa' + (d.grande && d.imagem ? ' grande' : ''));
+    if (/^#[0-9a-f]{3,8}$/i.test(d.cor || '')) card.style.borderLeftColor = d.cor;
+    const texto = elem('div', 'previa-texto');
+    const site = elem('div', 'previa-site');
+    if (https(d.icone)) {
+      const fav = document.createElement('img');
+      fav.src = d.icone; fav.alt = ''; fav.referrerPolicy = 'no-referrer';
+      fav.onerror = () => fav.remove();
+      site.appendChild(fav);
+    }
+    site.append(d.site || '');
+    texto.appendChild(site);
+    if (d.titulo) {
+      const t = elem('a', 'previa-titulo', d.titulo);
+      t.href = hrefDe(d.url || url); t.target = '_blank'; t.rel = 'noopener noreferrer nofollow';
+      texto.appendChild(t);
+    }
+    if (d.descricao) texto.appendChild(elem('div', 'previa-desc', d.descricao));
+    card.appendChild(texto);
+    if (https(d.imagem)) {
+      const a = elem('a', 'previa-img');
+      a.href = hrefDe(d.url || url); a.target = '_blank'; a.rel = 'noopener noreferrer nofollow';
+      const img = document.createElement('img');
+      img.src = d.imagem; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+      img.onerror = () => a.remove();
+      a.appendChild(img);
+      card.appendChild(a);
+    }
+    corpo.appendChild(card);
+  }
+  if (colado) box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- imagens no chat (até 35 MB) ---------- */
+const MAX_ANEXO = 35 * 1024 * 1024;
+const PREFIXO_ANEXOS = SUPABASE_URL.replace(/\/$/, '') + '/storage/v1/object/public/anexos/';
+const anexoValido = url => typeof url === 'string' && url.startsWith(PREFIXO_ANEXOS) && !/["'()\\\s]/.test(url);
+const TIPOS_IMG = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp'];
+let anexoPendente = null;   // { arquivo, url (prévia local), largura, altura }
+let enviandoAnexo = false;
+
+const tamanhoLegivel = b => (b >= 1024 * 1024 ? (b / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+
+function criarAnexoImg(msg) {
+  const b = elem('button', 'anexo-img');
+  b.type = 'button';
+  b.title = msg.anexo_nome || 'Imagem';
+  const img = document.createElement('img');
+  img.alt = msg.anexo_nome || '';
+  img.loading = 'lazy';
+  if (msg.externo) img.referrerPolicy = 'no-referrer';
+  // reserva o espaço antes de carregar (o chat não "pula")
+  if (msg.anexo_largura && msg.anexo_altura) { img.width = msg.anexo_largura; img.height = msg.anexo_altura; }
+  img.src = msg.anexo_url;
+  img.onload = () => { const box = $('mensagens'); if (box.scrollHeight - box.scrollTop - box.clientHeight < 400) box.scrollTop = box.scrollHeight; };
+  img.onerror = () => { b.replaceWith(elem('div', 'txt', '(imagem indisponível)')); };
+  b.appendChild(img);
+  b.onclick = () => abrirVisor(msg.anexo_url, msg.anexo_nome);
+  return b;
+}
+
+function abrirVisor(url, nome) {
+  $('visorFoto').src = url;
+  $('visorNome').textContent = nome || '';
+  $('visorAbrir').href = url;
+  $('visorImg').showModal();
+}
+$('visorFechar').onclick = () => $('visorImg').close();
+$('visorImg').onclick = e => { if (e.target === $('visorImg')) $('visorImg').close(); };
+$('visorImg').addEventListener('close', () => { $('visorFoto').src = ''; });
+
+async function prepararAnexo(arquivo) {
+  if (!arquivo) return;
+  if (!temAnexos) return toast('Falta atualizar o banco: rode o arquivo atualizacao-v6.sql no Supabase.', 6000);
+  if (!TIPOS_IMG.includes(arquivo.type)) return toast('Por enquanto dá pra mandar só imagens (PNG, JPG, WEBP, GIF, AVIF, BMP).', 5000);
+  if (arquivo.size > MAX_ANEXO) return toast(`Imagem muito grande (${tamanhoLegivel(arquivo.size)}). O máximo é 35 MB.`, 5000);
+  tirarAnexo();
+  let largura = null, altura = null;
+  try { const bmp = await createImageBitmap(arquivo); largura = bmp.width; altura = bmp.height; bmp.close?.(); } catch {}
+  anexoPendente = { arquivo, url: URL.createObjectURL(arquivo), largura, altura };
+  $('apThumb').style.backgroundImage = `url("${anexoPendente.url}")`;
+  $('apNome').textContent = arquivo.name || 'imagem colada';
+  $('apTam').textContent = tamanhoLegivel(arquivo.size) + (largura ? ` · ${largura}×${altura}` : '') + ' · Enter pra enviar';
+  $('anexoPendente').hidden = false;
+  $('inputChat').focus();
+}
+
+function tirarAnexo() {
+  if (anexoPendente) URL.revokeObjectURL(anexoPendente.url);
+  anexoPendente = null;
+  $('anexoPendente').hidden = true;
+}
+$('apRemover').onclick = tirarAnexo;
+$('btnAnexar').onclick = () => $('inputAnexo').click();
+$('inputAnexo').onchange = () => { const f = $('inputAnexo').files[0]; $('inputAnexo').value = ''; prepararAnexo(f); };
+
+// colar imagem (Ctrl+V) no campo do chat
+$('inputChat').addEventListener('paste', e => {
+  const item = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file' && i.type.startsWith('image/'));
+  if (!item) return;
+  e.preventDefault();
+  const f = item.getAsFile();
+  if (f && !f.name) Object.defineProperty(f, 'name', { value: 'imagem.' + (f.type.split('/')[1] || 'png') });
+  prepararAnexo(f);
+});
+
+// arrastar e soltar imagem no chat
+{
+  const chat = $('chatCol');
+  let cont = 0;
+  const temArquivo = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  chat.addEventListener('dragenter', e => { if (!temArquivo(e)) return; e.preventDefault(); cont++; chat.classList.add('arrastando'); });
+  chat.addEventListener('dragover', e => { if (temArquivo(e)) e.preventDefault(); });
+  chat.addEventListener('dragleave', () => { if (--cont <= 0) { cont = 0; chat.classList.remove('arrastando'); } });
+  chat.addEventListener('drop', e => {
+    if (!temArquivo(e)) return;
+    e.preventDefault(); cont = 0; chat.classList.remove('arrastando');
+    prepararAnexo(e.dataTransfer.files[0]);
+  });
+}
+
+async function enviarComImagem(texto) {
+  const a = anexoPendente, salaId = comunidade.id, canalId = chatCanalId;
+  enviandoAnexo = true;
+  $('btnAnexar').disabled = true;
+  toast(`Enviando imagem (${tamanhoLegivel(a.arquivo.size)})…`, 60000);
+  const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'image/bmp': 'bmp' })[a.arquivo.type];
+  const caminho = `${salaId}/${canalId}/${crypto.randomUUID()}.${ext}`;
+  try {
+    const { error } = await sb.storage.from('anexos').upload(caminho, a.arquivo, { contentType: a.arquivo.type, cacheControl: '31536000', upsert: false });
+    if (error) throw error;
+    const url = sb.storage.from('anexos').getPublicUrl(caminho).data.publicUrl;
+    const { error: e2 } = await sb.from('mensagens').insert({
+      sala_id: salaId, canal_id: canalId, user_id: eu.id, texto,
+      anexo_url: url, anexo_nome: (a.arquivo.name || 'imagem').slice(0, 120), anexo_tipo: a.arquivo.type,
+      anexo_tamanho: a.arquivo.size, anexo_largura: a.largura, anexo_altura: a.altura,
+    });
+    if (e2) { sb.storage.from('anexos').remove([caminho]); throw e2; }
+    if (anexoPendente === a) tirarAnexo();
+    if ($('inputChat').value.trim() === texto) $('inputChat').value = '';
+    toast('Imagem enviada!', 1500);
+  } catch (e) {
+    const m = e?.message || String(e);
+    toast(/bucket|not found|anexo/i.test(m)
+      ? 'Falta atualizar o banco: rode o arquivo atualizacao-v6.sql no Supabase.'
+      : /exceeded|too large|maximum/i.test(m) ? 'Imagem maior que o limite do servidor (35 MB).'
+      : 'Não deu pra enviar a imagem: ' + m, 7000);
+  } finally {
+    enviandoAnexo = false;
+    $('btnAnexar').disabled = false;
+  }
+}
+
+// Apaga do Storage as imagens de um canal (pasta "<comunidade>/<canal>") ou da comunidade inteira
+async function limparAnexos(pasta) {
+  const st = sb.storage.from('anexos');
+  const caminhos = [];
+  const listar = async p => {
+    for (let off = 0; ; off += 100) {
+      const { data, error } = await st.list(p, { limit: 100, offset: off });
+      if (error || !data?.length) return;
+      for (const it of data) {
+        if (it.id === null) await listar(p + '/' + it.name); // é uma pasta
+        else caminhos.push(p + '/' + it.name);
+      }
+      if (data.length < 100) return;
+    }
+  };
+  try {
+    await listar(pasta);
+    for (let i = 0; i < caminhos.length; i += 100) await st.remove(caminhos.slice(i, i + 100));
+  } catch (e) { console.warn('limpar anexos', e); }
+}
 
 /* =====================================================================
    INÍCIO
