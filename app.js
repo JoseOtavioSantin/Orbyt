@@ -123,6 +123,9 @@ const hora = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit',
 const qualidadeAtual = () => QUALIDADES[$('selQualidade').value];
 const canalDe = id => canais.find(c => c.id === id);
 const souDono = () => !!comunidade && comunidade.dono === eu?.id;
+let abaInicio = 'inicio';     // no Início: 'inicio' (boas-vindas) ou 'atualizacoes'
+let novidades = guardado.ler('novidadesCache', null);        // releases do GitHub { em, lista } (ver INÍCIO › ATUALIZAÇÕES)
+let buscandoNovidades = null;
 const meuMicLigado = () => !!micStream && !micMutado && !surdo;
 const pintarRange = r => r.style.setProperty('--p', r.value / r.max * 100 + '%');
 const iconeVolume = v => (v <= 0 ? 'volumeX' : v < .34 ? 'volume0' : v < .67 ? 'volume1' : 'volume2');
@@ -392,6 +395,7 @@ async function aoMudarSessao(session) {
   $('app').hidden = false;
   await carregarComunidades();
   iniciarAvisos();
+  carregarNovidades(); // só pra saber se tem versão nova (bolinha no Início)
 
   const codigoUrl = new URLSearchParams(location.search).get('sala');
   const ultima = comunidades.find(c => c.id === guardado.ler('ultimaCom'));
@@ -965,7 +969,9 @@ function irParaUltimoTexto() {
 }
 
 function mostrarView(nome) {
-  for (const v of ['inicio', 'semCanal', 'texto', 'voz']) $('view-' + v).hidden = v !== nome;
+  for (const v of ['inicio', 'atualizacoes', 'semCanal', 'texto', 'voz']) $('view-' + v).hidden = v !== nome;
+  abaInicio = nome === 'atualizacoes' ? 'atualizacoes' : 'inicio';
+  renderListaInicio();
   const chat = $('chatCol');
   if (nome === 'texto' && chat.parentElement !== $('view-texto')) $('view-texto').appendChild(chat);
   if (nome === 'voz' && chat.parentElement !== $('chatLado')) $('chatLado').appendChild(chat);
@@ -978,6 +984,13 @@ function mostrarView(nome) {
 
 function atualizarTopo() {
   const c = canalDe(vistoId);
+  if (!comunidade && abaInicio === 'atualizacoes') {
+    $('topoIcone').innerHTML = ic('bell', 20);
+    $('topoTitulo').textContent = 'atualizações';
+    $('topoDesc').textContent = 'O que mudou no Orbyt';
+    $('btnChatToggle').hidden = true;
+    return;
+  }
   $('topoIcone').innerHTML = ic(!comunidade ? 'home' : c?.tipo === 'voz' ? 'volume2' : 'hash', 20);
   $('topoTitulo').textContent = c ? c.nome : comunidade ? comunidade.nome : 'Início';
   $('topoDesc').textContent = c ? (c.tipo === 'voz' ? 'Canal de voz' : 'Canal de texto') + ' · ' + comunidade.nome : '';
@@ -2950,6 +2963,151 @@ setInterval(async () => {
     escreverStats(meuTile, partes.length ? partes.join('   |   ') : 'Ninguém assistindo ainda');
   }
 }, 1000);
+
+/* =====================================================================
+   INÍCIO › ATUALIZAÇÕES
+   Canal fixo no Início que mostra as releases do app no GitHub (o texto que
+   vai na descrição de cada release). Versão que você ainda não viu deixa o
+   canal em negrito e o botão Início com a marquinha de não lido.
+   ===================================================================== */
+const REPO_RELEASES = 'https://api.github.com/repos/JoseOtavioSantin/Orbyt/releases?per_page=20';
+
+const novidadeNova = () => !!novidades?.lista?.length && novidades.lista[0].tag !== guardado.ler('novidadeVista', null);
+
+async function carregarNovidades(forcar = false) {
+  // a API do GitHub aceita 60 pedidos por hora por IP: guarda por 15 min
+  if (!forcar && novidades && Date.now() - novidades.em < 15 * 60e3) { marcarNovidades(); return novidades; }
+  buscandoNovidades ||= (async () => {
+    try {
+      const r = await fetch(REPO_RELEASES, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const lista = (await r.json())
+        .filter(x => !x.draft && !x.prerelease)
+        .map(x => ({ tag: x.tag_name, nome: x.name || x.tag_name, data: x.published_at, texto: x.body || '', url: x.html_url }));
+      novidades = { em: Date.now(), lista };
+      guardado.salvar('novidadesCache', novidades);
+    } catch (e) { console.warn('atualizações', e); }
+    finally { buscandoNovidades = null; }
+  })();
+  await buscandoNovidades;
+  marcarNovidades();
+  return novidades;
+}
+
+function marcarNovidades() {
+  $('btnInicio').classList.toggle('nao-lida', novidadeNova() && abaInicio !== 'atualizacoes');
+  renderListaInicio();
+}
+
+function renderListaInicio() {
+  const lista = $('listaInicio');
+  if (!lista) return;
+  lista.innerHTML = '';
+  const ativo = !comunidade && abaInicio === 'atualizacoes';
+  const item = elem('div', 'canal' + (ativo ? ' ativo' : '') + (novidadeNova() && !ativo ? ' nao-lida' : ''));
+  const b = elem('button', 'canal-btn');
+  b.innerHTML = ic('bell', 18);
+  b.append(elem('span', 'nome', 'atualizações'));
+  if (novidadeNova() && !ativo) b.appendChild(elem('span', 'canal-mencao', 'NOVO'));
+  b.onclick = () => { abrirAtualizacoes(); fecharMenuMobile(); };
+  item.appendChild(b);
+  lista.appendChild(item);
+}
+
+async function abrirAtualizacoes() {
+  if (comunidade) await telaInicio();
+  mostrarView('atualizacoes');
+  atualizarTopo();
+  const caixa = $('novLista');
+  if (!novidades) caixa.innerHTML = '<p class="nov-vazio">Carregando as novidades…</p>';
+  else renderNovidades();
+  await carregarNovidades();
+  if (abaInicio !== 'atualizacoes') return;
+  renderNovidades();
+  if (novidades?.lista?.length) guardado.salvar('novidadeVista', novidades.lista[0].tag);
+  marcarNovidades();
+}
+
+function renderNovidades() {
+  const caixa = $('novLista');
+  caixa.innerHTML = '';
+  if (!novidades?.lista?.length) {
+    caixa.innerHTML = '<p class="nov-vazio">Não deu pra buscar as novidades agora. Tente de novo daqui a pouco.</p>';
+    return;
+  }
+  const vista = guardado.ler('novidadeVista', null);
+  let antigas = false; // a partir da última versão que você viu, nada é "novo"
+  novidades.lista.forEach((r, i) => {
+    if (r.tag === vista) antigas = true;
+    const card = elem('article', 'nov-card' + (i === 0 ? ' recente' : ''));
+    const topo = elem('header', 'nov-topo');
+    topo.append(elem('span', 'nov-tag', r.tag));
+    if (i === 0) topo.append(elem('span', 'nov-selo', 'Mais recente'));
+    else if (!antigas && vista) topo.append(elem('span', 'nov-selo novo', 'Novo'));
+    topo.append(elem('span', 'nov-data', new Date(r.data).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })));
+    const corpo = elem('div', 'nov-corpo md');
+    corpo.innerHTML = markdownSimples(r.texto) || '<p>Sem descrição.</p>';
+    const pe = elem('footer', 'nov-pe');
+    const a = elem('a', '', 'Ver no GitHub');
+    a.href = r.url; a.target = '_blank'; a.rel = 'noopener';
+    pe.appendChild(a);
+    card.append(topo, corpo, pe);
+    caixa.appendChild(card);
+  });
+}
+
+// Markdown do GitHub, só o básico: títulos, listas, tabelas, linha, negrito, itálico,
+// código e links. Escapa o HTML antes, então nada do texto vira código na página.
+function markdownSimples(md) {
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const inline = s => {
+    const codigos = [];
+    s = esc(s).replace(/`([^`]+)`/g, (_, c) => { codigos.push(c); return '\u0000' + (codigos.length - 1) + '\u0000'; });
+    s = s
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>')
+      .replace(/(^|[^\w])_([^_\s][^_]*?)_(?!\w)/g, '$1<i>$2</i>');
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codigos[i]}</code>`);
+  };
+  const linhas = String(md).replace(/\r/g, '').split('\n');
+  const out = [];
+  let par = [], lista = null;
+  const fecharPar = () => { if (par.length) out.push('<p>' + par.map(inline).join('<br>') + '</p>'); par = []; };
+  const fecharLista = () => { if (lista) out.push(`<${lista.tipo}>${lista.itens.map(t => '<li>' + inline(t) + '</li>').join('')}</${lista.tipo}>`); lista = null; };
+  const fechar = () => { fecharPar(); fecharLista(); };
+  const celulas = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  for (let i = 0; i < linhas.length; i++) {
+    const l = linhas[i];
+    let m;
+    if (!l.trim()) { fechar(); continue; }
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(l))) { fechar(); const n = [3, 3, 4, 5, 5, 5][m[1].length - 1]; out.push(`<h${n}>${inline(m[2])}</h${n}>`); continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { fechar(); out.push('<hr>'); continue; }
+    if (/^\s*\|/.test(l) && /^\s*\|?\s*:?-{2,}/.test(linhas[i + 1] || '')) {
+      fechar();
+      const cab = celulas(l);
+      i++;
+      const corpo = [];
+      while (i + 1 < linhas.length && /^\s*\|/.test(linhas[i + 1])) corpo.push(celulas(linhas[++i]));
+      out.push('<div class="md-tabela"><table><thead><tr>' + cab.map(c => '<th>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>'
+        + corpo.map(r => '<tr>' + r.map(c => '<td>' + inline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+      continue;
+    }
+    if ((m = /^\s*(?:[-*+]|(\d+)\.)\s+(.*)$/.exec(l))) {
+      fecharPar();
+      const tipo = m[1] ? 'ol' : 'ul';
+      if (lista && lista.tipo !== tipo) fecharLista();
+      lista ||= { tipo, itens: [] };
+      lista.itens.push(m[2]);
+      continue;
+    }
+    if ((m = /^>\s?(.*)$/.exec(l))) { fechar(); out.push('<blockquote>' + inline(m[1]) + '</blockquote>'); continue; }
+    if (lista) { lista.itens[lista.itens.length - 1] += ' ' + l.trim(); continue; } // continuação do item
+    par.push(l);
+  }
+  fechar();
+  return out.join('');
+}
 
 /* =====================================================================
    LISTA DE CANAIS E MEMBROS
