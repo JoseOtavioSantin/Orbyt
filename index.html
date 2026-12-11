@@ -198,6 +198,11 @@
       <span id="topoTitulo" class="topo-titulo">Início</span>
       <span id="topoDesc" class="topo-desc"></span>
       <span class="espaco"></span>
+      <div class="busca-topo" id="buscaTopo" data-abre="popBusca" hidden>
+        <input id="buscaMsg" type="search" placeholder="Buscar" maxlength="100" autocomplete="off" spellcheck="false" data-tip="Buscar mensagens (Ctrl+F) · de:nome filtra por pessoa" data-lado="baixo">
+        <i data-ic="search" data-tam="15" class="busca-lupa"></i>
+        <button type="button" class="busca-x" id="buscaLimpar" title="Limpar"><i data-ic="x" data-tam="14"></i></button>
+      </div>
       <button class="icone-btn" id="btnFixadas" data-tip="Mensagens fixadas" data-lado="baixo" data-abre="popFixadas" hidden><i data-ic="pin"></i></button>
       <button class="icone-btn" id="btnChatToggle" data-tip="Mostrar/ocultar chat" data-lado="baixo" hidden><i data-ic="chat"></i></button>
     </header>
@@ -243,6 +248,10 @@
         <div class="chat" id="chatCol">
           <header class="chat-topo"><i data-ic="chat" data-tam="16"></i><span id="chatTitulo">Chat</span></header>
           <div id="mensagens" class="mensagens"></div>
+          <div class="vendo-antigas" id="vendoAntigas" hidden>
+            <span id="vendoAntigasTxt">Você está vendo mensagens antigas</span>
+            <button type="button" id="vendoAntigasBtn">Voltar ao presente <i data-ic="chevronDown" data-tam="14"></i></button>
+          </div>
           <div class="res-musica" id="resMusica" hidden></div>
           <div class="mencoes-box" id="mencoesBox" hidden></div>
           <div class="respondendo" id="respondendo" hidden>
@@ -322,6 +331,7 @@
 <!-- Escolher reação -->
 <div id="popReacao" class="pop-reacao" hidden></div>
 <div id="popFixadas" class="pop-fixadas" hidden></div>
+<div id="popBusca" class="pop-fixadas pop-busca" hidden></div>
 
 <!-- Configurações (tela inteira) -->
 <div id="config" class="config" hidden role="dialog" aria-label="Configurações">

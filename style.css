@@ -580,6 +580,36 @@ html.desktop .baixar-app { display: none; } /* já está no app */
 .fix-anexo { font-size: 12.5px; color: var(--sub); margin-top: 2px; }
 .fix-tirar { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: none; }
 .fix-item:hover .fix-tirar { display: grid; }
+/* buscar mensagens */
+.busca-topo { position: relative; display: flex; align-items: center; }
+.busca-topo[hidden] { display: none; }
+.busca-topo input {
+  width: 170px; height: 30px; padding: 0 28px 0 10px; border-radius: 7px; border: 1px solid transparent; background: var(--rail);
+  color: var(--txt); font: inherit; font-size: 13px; outline: none; transition: width .15s, border-color .15s;
+}
+.busca-topo input::-webkit-search-cancel-button { display: none; }
+.busca-topo input:focus, .busca-topo.com-texto input { width: 240px; border-color: var(--linha2); }
+.busca-lupa { position: absolute; right: 8px; color: var(--sub); pointer-events: none; display: grid; }
+.busca-x { position: absolute; right: 4px; width: 22px; height: 22px; border: 0; border-radius: 5px; background: none; color: var(--sub); cursor: pointer; display: none; place-items: center; }
+.busca-x:hover { color: var(--txt); background: var(--hover); }
+.busca-topo.com-texto .busca-lupa { display: none; }
+.busca-topo.com-texto .busca-x { display: grid; }
+.pop-busca { width: 420px; max-height: min(600px, calc(100vh - 80px)); }
+.busca-cab { padding: 12px 14px; border-bottom: 1px solid var(--linha); font-size: 13px; font-weight: 700; color: var(--txt2); }
+.busca-lista { overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.busca-canal { display: flex; align-items: center; gap: 4px; padding: 8px 8px 2px; font-size: 11.5px; font-weight: 700; color: var(--sub); text-transform: lowercase; }
+.busca-lista mark { background: #f5a52455; color: var(--txt); border-radius: 3px; padding: 0 1px; }
+.busca-mais { margin: 6px; height: 32px; border-radius: 8px; border: 1px solid var(--linha2); background: var(--elev); color: var(--txt2); font: inherit; font-size: 13px; cursor: pointer; }
+.busca-mais:hover:not(:disabled) { color: var(--txt); background: var(--elev2); }
+@media (max-width: 700px) { .busca-topo input, .busca-topo input:focus, .busca-topo.com-texto input { width: 120px; } }
+/* trecho antigo na tela (veio da busca) */
+.vendo-antigas {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 16px 6px; padding: 6px 6px 6px 12px;
+  border-radius: 8px; background: var(--acc-suave); border: 1px solid #5a7cff55; font-size: 13px; color: #c3d0ff; flex-shrink: 0;
+}
+.vendo-antigas[hidden] { display: none; }
+.vendo-antigas button { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--acc); color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.vendo-antigas button:hover { background: var(--acc-h); }
 .pop-reacao button { width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; font-size: 20px; cursor: pointer; transition: transform .1s; }
 .pop-reacao button:hover { background: #ffffff12; transform: scale(1.15); }
 /* canal com menção */

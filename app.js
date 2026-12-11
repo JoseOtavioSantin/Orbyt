@@ -24,6 +24,8 @@ let vozId = null;           // canal de voz em que estou conectado
 let canal = null;           // realtime da comunidade (presença + sinalização)
 let canalChat = null;       // realtime do chat do canal aberto
 let chatCanalId = null;
+let chatCanal = null;       // o canal (objeto) do chat aberto
+let vendoAntigas = false;   // o chat mostra um trecho antigo (veio da busca), não o fim da conversa
 let telaStream = null;
 let micStream = null;
 let micMutado = guardado.ler('micMutado', true);
@@ -223,10 +225,10 @@ function abrirMenu(ancora, itens, opcoes) {
   posicionar(m, ancora, opcoes);
 }
 
-function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas']) $(id).hidden = true; }
+function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas', 'popBusca']) $(id).hidden = true; }
 document.addEventListener('mousedown', e => {
   if (e.target.closest('.modal')) return; // confirmação aberta por cima de um card
-  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas']) {
+  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas', 'popBusca']) {
     const el = $(id);
     if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) el.hidden = true;
   }
@@ -995,7 +997,7 @@ async function selecionarCanal(id) {
   }
   atualizarTopo();
   renderCanais();
-  abrirChat(c);
+  await abrirChat(c);
 }
 
 function irParaUltimoTexto() {
@@ -1020,6 +1022,8 @@ function mostrarView(nome) {
 
 function atualizarTopo() {
   const c = canalDe(vistoId);
+  $('buscaTopo').hidden = !comunidade;
+  $('buscaMsg').placeholder = comunidade?.dm ? 'Buscar na conversa' : 'Buscar';
   if (comunidade?.dm) {
     const p = perfis.get(dmDe(comunidade.id)?.outro);
     $('topoIcone').innerHTML = ic('atSign', 20);
@@ -1054,6 +1058,7 @@ async function sairDaComunidade() {
     if (c !== canalVoz) { try { await c.untrack(); } catch {} sb.removeChannel(c); }
   }
   fecharChat();
+  limparBusca();
   membros = new Map();
   comunidade = null;
   canais = [];
@@ -3785,6 +3790,7 @@ async function abrirChat(c) {
   if (chatCanalId === c.id) return;
   fecharChat();
   chatCanalId = c.id;
+  chatCanal = c;
   await carregarMensagens(c);
   if (chatCanalId !== c.id) return;
   assinarChat(c.id);
@@ -3805,6 +3811,9 @@ function fecharChat() {
   fecharResultados('resMusica');
   if (canalChat) { sb.removeChannel(canalChat); canalChat = null; }
   chatCanalId = null;
+  chatCanal = null;
+  vendoAntigas = false;
+  $('vendoAntigas').hidden = true;
   ultimaMsg = null;
   $('mensagens').innerHTML = '';
 }
@@ -3857,7 +3866,14 @@ function assinarChat(canalId) {
         if (chatCanalId !== canalId) return;
         pararDeDigitar(msg.user_id); // mandou: some o "digitando…"
         await prepararMensagens([msg]);
-        if (chatCanalId === canalId) adicionarMensagem(msg);
+        if (chatCanalId !== canalId) return;
+        if (vendoAntigas) {
+          // o fim da conversa não está na tela: a minha leva de volta, a dos outros só avisa
+          if (msg.user_id === eu?.id) return voltarAoPresente();
+          $('vendoAntigasTxt').textContent = 'Chegaram mensagens novas';
+          return;
+        }
+        adicionarMensagem(msg);
         if (lendoCanal(canalId)) marcarLido(canalId, msg.criado_em);
       })
     .on('broadcast', { event: 'digitando' }, async ({ payload }) => {
@@ -4074,9 +4090,22 @@ function criarCitacao(id) {
   return c;
 }
 
-function irParaMsgNaTela(id) {
+async function irParaMsgNaTela(id, conhecida) {
   const alvo = $('mensagens').querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
-  if (!alvo) return toast('Essa mensagem é mais antiga do que as que estão carregadas.', 3000);
+  if (!alvo) {
+    // fora do que está carregado: busca o trecho em volta dela
+    const canalId = chatCanalId;
+    let m = conhecida;
+    if (!m) ({ data: m } = await sb.from('mensagens').select('id, canal_id, criado_em').eq('id', id).maybeSingle());
+    if (!m) return toast('Essa mensagem foi apagada.', 3000);
+    if (m.canal_id !== canalId || chatCanalId !== canalId) return;
+    if (!(await carregarContexto(m))) return;
+    const achou = $('mensagens').querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
+    if (!achou) return;
+    achou.scrollIntoView({ block: 'center' });
+    achou.classList.remove('piscar'); void achou.offsetWidth; achou.classList.add('piscar');
+    return;
+  }
   alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
   alvo.classList.remove('piscar'); void alvo.offsetWidth; alvo.classList.add('piscar');
 }
@@ -4326,7 +4355,7 @@ function renderFixadas() {
     if (m.anexo_url && anexoValido(m.anexo_url)) corpo.appendChild(elem('div', 'fix-anexo', '📷 Imagem'));
     it.append(av, corpo);
     it.title = 'Ir pra mensagem';
-    it.onclick = () => { pop.hidden = true; irParaMsgNaTela(m.id); };
+    it.onclick = () => { pop.hidden = true; irParaMsgNaTela(m.id, m); };
     if (podeFixar()) {
       const x = elem('button', 'icone-btn fix-tirar');
       x.innerHTML = ic('x', 14);
@@ -4337,6 +4366,213 @@ function renderFixadas() {
     lista.appendChild(it);
   }
 }
+
+/* =====================================================================
+   BUSCAR MENSAGENS
+   Procura no texto das mensagens da comunidade aberta (ou da DM). As regras do banco
+   já garantem que só vem o que a pessoa pode ler. "de:nome" filtra por quem mandou.
+   ===================================================================== */
+const POR_PAGINA = 25;
+let busca = null; // { termo, de, ids, lista, total, carregando }
+
+function limparBusca() {
+  busca = null;
+  $('buscaMsg').value = '';
+  $('popBusca').hidden = true;
+  $('buscaTopo').classList.remove('com-texto');
+}
+
+function lerBusca(txt) {
+  const nomes = [];
+  const termo = txt.replace(/(?:^|\s)de:@?(\S+)/gi, (_, n) => { nomes.push(n.toLowerCase()); return ' '; })
+    .replace(/\s+/g, ' ').trim();
+  return { termo, nomes };
+}
+
+async function buscarMensagens(mais = false) {
+  if (!comunidade) return;
+  const txt = $('buscaMsg').value.trim();
+  if (!mais) {
+    const { termo, nomes } = lerBusca(txt);
+    if (termo.length < 2 && !nomes.length) return renderBusca(termo ? 'Digite pelo menos 2 letras.' : null);
+    let ids = null;
+    if (nomes.length) {
+      const membrosIds = await membrosDaComunidade();
+      ids = membrosIds.filter(id => nomes.some(n => (perfis.get(id)?.apelido || '').toLowerCase().includes(n)));
+      if (!ids.length) return renderBusca(`Ninguém chamado "${nomes.join('", "')}" por aqui.`);
+    }
+    busca = { txt, termo, ids, com: comunidade.id, lista: [], total: 0 };
+  }
+  const b = busca;
+  if (!b || b.carregando) return;
+  b.carregando = true;
+  if (!mais) renderBusca('Buscando…');
+  let q = sb.from('mensagens').select(camposMsg() + ', canal_id', { count: 'exact' })
+    .eq('sala_id', b.com);
+  // registros de call (§call …) não entram; mensagem só com imagem (texto vazio) entra no de:nome
+  q = b.termo ? q.not('texto', 'like', MARCA_CALL + '%') : q.or(`texto.is.null,texto.not.like."${MARCA_CALL}*"`);
+  if (b.termo) q = q.ilike('texto', '%' + b.termo.replace(/[\\%_]/g, c => '\\' + c) + '%');
+  if (b.ids) q = q.in('user_id', b.ids);
+  const { data, error, count } = await q.order('criado_em', { ascending: false })
+    .range(b.lista.length, b.lista.length + POR_PAGINA - 1);
+  b.carregando = false;
+  if (busca !== b) return;
+  if (error) return renderBusca('Não deu pra buscar: ' + error.message);
+  await garantirPerfis(data.flatMap(m => [m.user_id, ...idsMencionados(m.texto)]));
+  if (busca !== b) return;
+  b.lista.push(...data);
+  b.total = count ?? b.lista.length;
+  renderBusca();
+}
+
+function renderBusca(aviso) {
+  const pop = $('popBusca');
+  pop.innerHTML = '';
+  const cab = elem('div', 'busca-cab');
+  const lista = elem('div', 'busca-lista');
+  pop.append(cab, lista);
+  if (aviso !== undefined || !busca) {
+    busca = aviso === 'Buscando…' ? busca : null;
+    cab.textContent = 'Buscar mensagens';
+    lista.appendChild(elem('p', 'fix-vazio', aviso || 'Digite o que procura e aperte Enter. Use de:nome pra ver só as mensagens de alguém.'));
+    mostrarPopBusca();
+    return;
+  }
+  const n = busca.total;
+  cab.textContent = n ? `${n} resultado${n > 1 ? 's' : ''}` : 'Nenhum resultado';
+  if (!n) lista.appendChild(elem('p', 'fix-vazio', 'Nada encontrado. Tente outra palavra.'));
+  let canalAnt = null;
+  for (const m of busca.lista) {
+    const c = canais.find(x => x.id === m.canal_id);
+    if (!comunidade?.dm && m.canal_id !== canalAnt) {
+      canalAnt = m.canal_id;
+      const g = elem('div', 'busca-canal');
+      g.innerHTML = ic(c?.tipo === 'voz' ? 'volume2' : 'hash', 13);
+      g.append(c?.nome || 'canal apagado');
+      lista.appendChild(g);
+    }
+    const p = perfis.get(m.user_id) || { apelido: '?', cor: '#555' };
+    const it = elem('div', 'fix-item');
+    const av = criarAvatar(m.user_id, p.apelido, p.cor, 28);
+    delete av.dataset.av;
+    const corpo = elem('div', 'fix-corpo');
+    const topo = elem('div', 'fix-topo');
+    const nome = elem('b', '', p.apelido);
+    nome.style.color = p.cor;
+    const d = new Date(m.criado_em);
+    topo.append(nome, elem('span', 'hora', d.toLocaleDateString('pt-BR') + ' ' + hora(m.criado_em)));
+    corpo.appendChild(topo);
+    const t = textoPlano(m.texto).trim();
+    if (t) corpo.appendChild(destacar(elem('div', 'fix-txt'), trechoCom(t, busca.termo), busca.termo));
+    if (m.anexo_url && anexoValido(m.anexo_url)) corpo.appendChild(elem('div', 'fix-anexo', '📷 Imagem'));
+    it.append(av, corpo);
+    it.title = 'Ir pra mensagem';
+    it.onclick = () => irParaResultado(m);
+    lista.appendChild(it);
+  }
+  if (busca.lista.length < n) {
+    const mais = elem('button', 'busca-mais', 'Mostrar mais');
+    mais.onclick = () => { mais.disabled = true; mais.textContent = 'Carregando…'; buscarMensagens(true); };
+    lista.appendChild(mais);
+  }
+  mostrarPopBusca();
+}
+
+// texto longo: começa um pouco antes do que foi achado
+function trechoCom(t, termo) {
+  const i = termo ? t.toLowerCase().indexOf(termo.toLowerCase()) : -1;
+  return i > 80 ? '…' + t.slice(i - 60) : t;
+}
+// marca o termo achado (sem innerHTML: o texto é de outra pessoa)
+function destacar(el, t, termo) {
+  if (!termo) { el.textContent = t; return el; }
+  const baixo = t.toLowerCase(), alvo = termo.toLowerCase();
+  let i = 0;
+  for (let j; (j = baixo.indexOf(alvo, i)) !== -1; i = j + alvo.length) {
+    el.append(t.slice(i, j), elem('mark', '', t.slice(j, j + alvo.length)));
+  }
+  el.append(t.slice(i));
+  return el;
+}
+
+function mostrarPopBusca() {
+  const pop = $('popBusca');
+  const r = $('buscaTopo').getBoundingClientRect();
+  pop.hidden = false;
+  pop.style.top = r.bottom + 6 + 'px';
+  pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
+}
+
+async function irParaResultado(m) {
+  const c = canais.find(x => x.id === m.canal_id);
+  if (!c) return toast('Esse canal não existe mais.', 3000);
+  if (c.tipo === 'voz' && vozId !== c.id) return toast(`Essa mensagem está no chat do canal de voz ${c.nome}. Entre na call pra ver.`, 4500);
+  $('popBusca').hidden = true;
+  if (chatCanalId !== c.id) await selecionarCanal(c.id);
+  if (chatCanalId === c.id) irParaMsgNaTela(m.id, m);
+}
+
+// mostra o trecho da conversa em volta de uma mensagem antiga
+async function carregarContexto(alvo) {
+  const c = chatCanal, canalId = chatCanalId;
+  if (!c) return false;
+  const base = () => sb.from('mensagens').select(camposMsg()).eq('canal_id', canalId);
+  const [antes, depois] = await Promise.all([
+    base().lt('criado_em', alvo.criado_em).order('criado_em', { ascending: false }).limit(30),
+    base().gte('criado_em', alvo.criado_em).order('criado_em', { ascending: true }).limit(40),
+  ]);
+  if (chatCanalId !== canalId) return false;
+  if (antes.error || depois.error) { toast('Não deu pra carregar: ' + (antes.error || depois.error).message, 4000); return false; }
+  const lista = [...antes.data.reverse(), ...depois.data];
+  await prepararMensagens(lista);
+  if (chatCanalId !== canalId) return false;
+  $('mensagens').innerHTML = '';
+  cacheMsgs.clear();
+  reacoesMsg.clear();
+  ultimaMsg = null;
+  lista.forEach(adicionarMensagem);
+  carregarReacoes(lista.map(x => x.id));
+  // veio tudo até o fim? então já é o presente
+  vendoAntigas = depois.data.length >= 40;
+  $('vendoAntigasTxt').textContent = 'Você está vendo mensagens antigas';
+  $('vendoAntigas').hidden = !vendoAntigas;
+  return true;
+}
+
+async function voltarAoPresente() {
+  const c = chatCanal;
+  if (!c) return;
+  vendoAntigas = false;
+  $('vendoAntigas').hidden = true;
+  $('mensagens').innerHTML = '';
+  cacheMsgs.clear();
+  reacoesMsg.clear();
+  ultimaMsg = null;
+  await carregarMensagens(c);
+}
+$('vendoAntigasBtn').onclick = voltarAoPresente;
+
+$('buscaMsg').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); buscarMensagens(); }
+  if (e.key === 'Escape') { e.stopPropagation(); limparBusca(); e.target.blur(); }
+});
+let esperaBusca = null;
+$('buscaMsg').addEventListener('input', () => {
+  $('buscaTopo').classList.toggle('com-texto', !!$('buscaMsg').value);
+  clearTimeout(esperaBusca);
+  if (!$('buscaMsg').value.trim()) { busca = null; $('popBusca').hidden = true; return; }
+  esperaBusca = setTimeout(() => buscarMensagens(), 450);
+});
+$('buscaMsg').addEventListener('focus', () => { if (busca && $('buscaMsg').value.trim()) renderBusca(); });
+$('buscaLimpar').onclick = () => { limparBusca(); $('buscaMsg').focus(); };
+// Ctrl+F: busca na comunidade aberta
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && comunidade && !document.querySelector('dialog[open]')) {
+    e.preventDefault();
+    $('buscaMsg').focus();
+    $('buscaMsg').select();
+  }
+});
 
 /* ---------- mencionar (@) ---------- */
 const mencoesDigitadas = new Map(); // "@Apelido" -> id (o que foi escolhido na lista)
