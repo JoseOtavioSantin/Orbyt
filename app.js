@@ -1413,6 +1413,16 @@ function criarPeer(id, porSinal = false) {
 
   pc.onicecandidate = ({ candidate }) => candidate && enviarSinal(id, { cand: candidate.toJSON() });
 
+  // Canal de dados direto entre os dois (posição do mouse de quem transmite).
+  // "negotiated" com o mesmo id dos dois lados: não precisa de mensagem extra pra abrir.
+  try {
+    p.dc = pc.createDataChannel('cursor', { negotiated: true, id: 7, ordered: false, maxRetransmits: 0 });
+    p.dc.onopen = () => { if (telaStream && cursorLocal !== undefined) enviarCursorPara(p); };
+    p.dc.onmessage = ({ data }) => {
+      try { const m = JSON.parse(data); if ('c' in m) receberCursor(id, m.c); } catch {}
+    };
+  } catch {}
+
   pc.ontrack = ({ track, streams }) => {
     const s = streams[0] || new MediaStream([track]);
     if (!streamsRemotos.has(id)) streamsRemotos.set(id, new Map());
@@ -1529,6 +1539,7 @@ function fecharPeer(id) {
   const p = peers.get(id);
   if (p) { try { p.pc.close(); } catch {} peers.delete(id); }
   streamsRemotos.delete(id);
+  cursores.delete(id);
   analisadores.delete(id);
   desligarGanho(id);
   document.getElementById('aud-' + id)?.remove();
@@ -1589,6 +1600,9 @@ function restricoesVideo(q) {
 
 function pararTela(publicar) {
   if (!telaStream) return;
+  desktop?.telaParou?.();
+  cursorLocal = undefined;
+  peers.forEach(p => { try { if (p.dc?.readyState === 'open') p.dc.send('{"c":null}'); } catch {} });
   for (const t of telaStream.getTracks()) { removerTrackDeTodos(t); t.stop(); }
   telaStream = null;
   if (focoId === eu?.id) focoId = null;
@@ -1607,6 +1621,49 @@ $('selQualidade').onchange = async () => {
   peers.forEach(aplicarQualidade);
   toast('Qualidade: ' + q.label);
 };
+
+/* ---------- Cursor na transmissão ----------
+   Jogo costuma esconder o mouse do Windows (e desenhar o próprio), aí a captura não pega
+   o ponteiro. O app desktop manda a posição do mouse (0–1 na tela transmitida), ela vai
+   direto pros outros pelo canal de dados e cada um desenha a setinha por cima do vídeo. */
+let cursorLocal;            // última posição enviada ([x, y] ou null); undefined = sem cursor
+const cursores = new Map(); // id de quem transmite → { pos, el }
+
+function enviarCursorPara(p) {
+  try { if (p.dc?.readyState === 'open') p.dc.send(JSON.stringify({ c: cursorLocal ?? null })); } catch {}
+}
+
+function receberCursor(id, pos) {
+  const ok = Array.isArray(pos) && pos.length === 2 && pos.every(n => Number.isFinite(n) && n >= 0 && n <= 1);
+  const c = cursores.get(id) || {};
+  c.pos = ok ? pos : null;
+  c.mexeu = performance.now();
+  cursores.set(id, c);
+  posicionarCursor(id);
+}
+
+const SETA = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 2l15 12.5-6.6.6 3.9 7.4-3 1.5-3.8-7.6L4 21z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+
+function posicionarCursor(id) {
+  const c = cursores.get(id);
+  const tile = document.querySelector(`#telas .tile[data-id="${CSS.escape(id)}"]`);
+  if (!c || !tile || tile.classList.contains('minha')) return;
+  const v = tile.querySelector('video');
+  let el = tile.querySelector('.cursor-remoto');
+  if (!el) { el = elem('div', 'cursor-remoto'); el.innerHTML = SETA; tile.insertBefore(el, v.nextSibling); }
+  if (!c.pos || !v.videoWidth) { el.classList.remove('vis'); return; }
+  // o vídeo fica "contain" dentro do quadro: acha a área real da imagem (sem as faixas pretas)
+  const W = v.clientWidth, H = v.clientHeight, k = Math.min(W / v.videoWidth, H / v.videoHeight);
+  const x = v.offsetLeft + (W - v.videoWidth * k) / 2 + c.pos[0] * v.videoWidth * k;
+  const y = v.offsetTop + (H - v.videoHeight * k) / 2 + c.pos[1] * v.videoHeight * k;
+  el.style.transform = `translate(${x}px, ${y}px)`;
+  el.classList.add('vis');
+  // parado um tempo some (em jogo de tiro o mouse fica travado no meio da tela)
+  clearTimeout(c.timer);
+  c.timer = setTimeout(() => el.classList.remove('vis'), 4000);
+}
+window.addEventListener('resize', () => cursores.forEach((_c, id) => posicionarCursor(id)));
+document.addEventListener('fullscreenchange', () => setTimeout(() => cursores.forEach((_c, id) => posicionarCursor(id)), 100));
 
 /* =====================================================================
    MÚSICA NA CALL — YouTube sincronizado
@@ -2015,6 +2072,13 @@ const desktop = window.orbytDesktop || null;
 let seletorCancelado = false;   // o usuário fechou o seletor (não mostra erro)
 let seletorSemSom = false;      // escolheu compartilhar sem o som do PC
 let stFontes = [], stAba = 'tela', stEscolha = null, stRespondido = true;
+
+// posição do mouse na tela transmitida → vai pra quem assiste (ver "Cursor na transmissão")
+desktop?.aoCursor?.(pos => {
+  if (!telaStream) return;
+  cursorLocal = pos;
+  peers.forEach(enviarCursorPara);
+});
 
 /* ---------- atualização automática do app (Orbyt 1.1+) ---------- */
 function mostrarAtualizacao(info) {

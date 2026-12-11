@@ -5,7 +5,7 @@
 // =====================================================================
 const {
   app, BrowserWindow, session, desktopCapturer, ipcMain, shell,
-  Tray, Menu, globalShortcut, nativeImage, nativeTheme,
+  Tray, Menu, globalShortcut, nativeImage, nativeTheme, screen,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -26,6 +26,14 @@ let pedidoTela = null; // pedido de compartilhamento esperando o usuário escolh
 let emChamada = false;  // o site avisa quando entra/sai de um canal de voz
 let atualizacaoPronta = null; // versão nova já baixada, esperando reiniciar
 let naoLidasAntes = 0;
+
+// Transmissão de jogo: quando o jogo cobre a janela do Orbyt, o Chromium acha que ela
+// está "escondida" e diminui o ritmo dela (a imagem congela pra quem assiste).
+// Estas opções mantêm captura e envio rodando a todo vapor mesmo coberto/minimizado.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 const confiavel = url => { try { return new URL(url).origin === ORIGEM; } catch { return false; } };
 
@@ -164,15 +172,43 @@ function configurarSessao() {
   });
   janela?.webContents.on('did-start-navigation', (_e, _url, _inPlace, principal) => { if (principal) emChamada = false; });
 
+  ipcMain.on('orbyt:tela-parou', e => { if (janela && e.sender === janela.webContents) pararCursor(); });
+
   ipcMain.on('orbyt:tela-escolhida', (e, escolha) => {
     if (!janela || e.sender !== janela.webContents || !pedidoTela) return;
     const { responder, fontes } = pedidoTela;
     pedidoTela = null;
     const fonte = escolha && fontes.find(f => f.id === escolha.id);
-    if (!fonte) return responder(null); // cancelou
+    if (!fonte) { pararCursor(); return responder(null); } // cancelou
+    if (fonte.id.startsWith('screen:')) seguirCursor(fonte.display_id); else pararCursor();
     // "loopback" = som do PC (só no Windows)
     responder(escolha.audio && process.platform === 'win32' ? { video: fonte, audio: 'loopback' } : { video: fonte });
   });
+}
+
+// Cursor na transmissão: jogo costuma esconder o mouse do Windows e desenhar o próprio,
+// que a captura não pega. O app manda a posição do mouse (0–1 dentro da tela transmitida)
+// e quem assiste desenha a setinha por cima do vídeo.
+let timerCursor = null;
+function seguirCursor(displayId) {
+  pararCursor();
+  let ultimo = '';
+  timerCursor = setInterval(() => {
+    if (!janela) return pararCursor();
+    const tela = screen.getAllDisplays().find(d => String(d.id) === String(displayId)) || screen.getPrimaryDisplay();
+    const { x, y } = screen.getCursorScreenPoint();
+    const b = tela.bounds;
+    const dentro = x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height;
+    const pos = dentro ? [+((x - b.x) / b.width).toFixed(4), +((y - b.y) / b.height).toFixed(4)] : null;
+    const chave = JSON.stringify(pos);
+    if (chave === ultimo) return;
+    ultimo = chave;
+    janela.webContents.send('orbyt:cursor', pos);
+  }, 33);
+}
+function pararCursor() {
+  if (timerCursor) clearInterval(timerCursor);
+  timerCursor = null;
 }
 
 // Bolinha vermelha (16x16) pro ícone da barra de tarefas

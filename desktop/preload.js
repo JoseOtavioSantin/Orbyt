@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('orbytDesktop', {
   responderTela: escolha => ipcRenderer.send('orbyt:tela-escolhida', escolha
     ? { id: String(escolha.id), audio: !!escolha.audio }
     : null),
+  // Posição do mouse na tela transmitida ([x, y] de 0 a 1, ou null fora dela)
+  aoCursor: fn => ipcRenderer.on('orbyt:cursor', (_e, pos) => fn(Array.isArray(pos) ? [Number(pos[0]), Number(pos[1])] : null)),
+  telaParou: () => ipcRenderer.send('orbyt:tela-parou'),
   // Avisa o app se está numa chamada (pra não recarregar no meio da voz)
   emChamada: valor => ipcRenderer.send('orbyt:em-chamada', !!valor),
   // Atalhos globais (Ctrl+Shift+M / Ctrl+Shift+D) e menu da bandeja

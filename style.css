@@ -638,6 +638,14 @@ html.desktop .baixar-app { display: none; } /* já está no app */
 .telas.foco .tile.focado { aspect-ratio: auto; height: 100%; }
 .tile video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
 .tile.minha { border-color: #5a7cff66; }
+/* setinha do mouse de quem transmite (desenhada por cima do vídeo) */
+.cursor-remoto {
+  position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2;
+  opacity: 0; transition: opacity .25s; will-change: transform;
+  filter: drop-shadow(0 1px 2px #0009);
+}
+.cursor-remoto.vis { opacity: 1; }
+.cursor-remoto svg { display: block; transform: translate(-3px, -1px); }
 /* telão: vídeo do YouTube assistido junto */
 .tile.yt { border-color: #ff4d4d55; }
 .tile.yt .yt-alvo, .tile.yt .yt-alvo iframe, .tile.yt .yt-alvo > div { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
