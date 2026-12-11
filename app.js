@@ -195,7 +195,10 @@ document.addEventListener('mousedown', e => {
   if (e.target.closest('.modal')) return; // confirmação aberta por cima de um card
   for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) {
     const el = $(id);
-    if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) el.hidden = true;
+    if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) {
+      el.hidden = true;
+      if (id === 'perfilCard') pararTesteVoz(); // fechou o card: para de tocar a própria voz
+    }
   }
 });
 document.addEventListener('keydown', e => e.key === 'Escape' && fecharFlutuantes());
@@ -2121,6 +2124,7 @@ async function mudarRuido(modo) {
   guardado.salvar('ruido', modo);
   renderRuido();
   await reabrirMic();
+  if (testeVoz) iniciarTesteVoz(); // o teste passa a usar o tratamento novo
   toast(modo === 'ia' ? 'Supressão de ruído por IA ligada.' : modo === 'navegador' ? 'Supressão padrão do navegador.' : 'Supressão de ruído desligada.', 2200);
 }
 
