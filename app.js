@@ -365,6 +365,9 @@ async function aoMudarSessao(session) {
     await sairDaComunidade();
     pararAvisos();
     eu = null;
+    comunidades = []; canais = []; comunidade = null; membrosPorCom.clear();
+    renderRail();
+    $('mensagens').innerHTML = '';
     $('app').hidden = true;
     $('telaLogin').hidden = false;
     return;
@@ -616,9 +619,12 @@ function aplicarMinhaFoto(url) {
    COMUNIDADES (barra lateral)
    ===================================================================== */
 async function carregarComunidades() {
+  const meuId = eu?.id;
   const { data, error } = await sb.from('salas').select('*').order('criado_em', { ascending: true });
-  if (error) { toast('Erro ao carregar comunidades: ' + error.message); return; }
-  comunidades = data;
+  if (eu?.id !== meuId) return; // trocou de conta no meio
+  // nunca deixa na tela a lista de outra conta
+  comunidades = error ? [] : data;
+  if (error) toast('Erro ao carregar comunidades: ' + error.message);
   renderRail();
 }
 
