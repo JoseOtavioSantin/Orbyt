@@ -694,9 +694,9 @@ html.desktop .baixar-app { display: none; } /* já está no app */
 }
 @keyframes cfgEntra { from { opacity: 0; transform: scale(1.02); } to { opacity: 1; transform: none; } }
 html.barra-propria .config { top: 32px; }
-html.barra-propria .cfg-fechar { top: 88px; }
-.cfg-nav { flex: 1 0 220px; display: flex; justify-content: flex-end; background: var(--painel); overflow-y: auto; }
-.cfg-nav-in { width: 220px; padding: 56px 10px 24px 20px; display: flex; flex-direction: column; gap: 2px; }
+html.barra-propria .cfg-fechar { top: 60px; }
+.cfg-nav { flex: 0 0 240px; display: flex; background: var(--painel); overflow-y: auto; }
+.cfg-nav-in { width: 100%; padding: 32px 12px 24px; display: flex; flex-direction: column; gap: 2px; }
 .cfg-grupo { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--sub); padding: 14px 10px 6px; }
 .cfg-grupo:first-child { padding-top: 0; }
 .cfg-item {
@@ -708,8 +708,8 @@ html.barra-propria .cfg-fechar { top: 88px; }
 .cfg-item.perigo { color: var(--verm); }
 .cfg-item.perigo:hover { background: var(--verm-suave); }
 .cfg-sep { height: 1px; background: var(--linha2); margin: 8px 10px; }
-.cfg-conteudo { flex: 1 1 800px; position: relative; overflow-y: auto; }
-.cfg-in { max-width: 740px; padding: 56px 40px 60px; }
+.cfg-conteudo { flex: 1 1 auto; position: relative; overflow-y: auto; }
+.cfg-in { max-width: 820px; padding: 32px 40px 60px; }
 .cfg-sec h2 { margin: 0 0 20px; font-size: 20px; letter-spacing: -.01em; }
 .cfg-bloco { padding: 18px 0; border-top: 1px solid var(--linha); display: grid; gap: 10px; }
 .cfg-sec h2 + .cfg-bloco { border-top: 0; padding-top: 0; }
@@ -757,7 +757,7 @@ kbd {
 .cfg-sec .baixar-app { margin-top: 6px; }
 /* fechar */
 .cfg-fechar {
-  position: fixed; top: 56px; right: 40px; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  position: fixed; top: 28px; right: 32px; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px;
   background: none; border: 0; color: var(--sub); cursor: pointer; font: inherit;
 }
 .cfg-fechar span { width: 36px; height: 36px; border-radius: 50%; border: 2px solid currentColor; display: grid; place-items: center; transition: background .12s; }
@@ -766,10 +766,9 @@ kbd {
 .cfg-fechar:hover span { background: #ffffff10; }
 @media (max-width: 1000px) {
   .cfg-nav { flex: 0 0 200px; }
-  .cfg-nav-in { width: 200px; padding-left: 10px; }
   .cfg-perfil { grid-template-columns: 1fr; }
   .cfg-sec .pc-disp { grid-template-columns: 1fr; }
-  .cfg-in { padding: 56px 24px 60px; }
+  .cfg-in { padding: 32px 24px 60px; }
   .cfg-fechar { right: 16px; }
 }
 .pc-disp { display: grid; gap: 8px; }
