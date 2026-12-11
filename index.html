@@ -554,6 +554,20 @@
   </form>
 </dialog>
 
+<dialog id="dlgCargos" class="modal dlg-cargos">
+  <div class="cg-corpo">
+    <div class="cg-topo">
+      <div><h3 id="cgTitulo">Cargos e membros</h3><p class="sub" id="cgSub"></p></div>
+      <button type="button" class="icone-btn" id="cgFechar" title="Fechar"><i data-ic="x" data-tam="18"></i></button>
+    </div>
+    <div class="cg-abas" id="cgAbas">
+      <button type="button" data-aba="membros" class="ativo">Membros</button>
+      <button type="button" data-aba="cargos">Cargos</button>
+    </div>
+    <div class="cg-conteudo" id="cgConteudo"></div>
+  </div>
+</dialog>
+
 <!-- Dica ao passar o mouse -->
 <div id="tip" class="tip" hidden></div>
 
@@ -607,7 +621,7 @@
     <button class="btn primario" id="aaInstalar">Reiniciar e atualizar</button>
     <button class="aa-fechar" id="aaFechar" aria-label="Depois"><i data-ic="x" data-tam="16"></i></button>
   </div>
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" popover="manual"></div>
 <div id="audios" hidden></div>
 <input type="file" id="inputFoto" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
 

@@ -7,8 +7,8 @@ O vídeo vai **direto de um PC para o outro** (WebRTC). O Supabase cuida de logi
 ## 1. Criar o projeto no Supabase
 1. Em https://supabase.com, crie um projeto (o plano grátis serve).
 2. Vá em **SQL Editor → New query**, cole todo o `supabase.sql` e clique em **Run**.
-   Depois faça o mesmo com o `atualizacao-v3.sql` (cria os canais) o `atualizacao-v4.sql` (foto de perfil) o `atualizacao-v5.sql` (foto da comunidade) o `atualizacao-v6.sql` (imagens no chat) o `atualizacao-v7.sql` (apagar mensagens) o `atualizacao-v8.sql` (responder, editar e reagir), o `atualizacao-v9.sql` (garante que ninguém vê comunidade de que não é membro), o `atualizacao-v10.sql` (mensagens diretas), o `atualizacao-v11.sql` (fixar mensagens) e o `atualizacao-v12.sql` (soundboard).
-   > **Já usava a versão antiga (salas)?** Rode só o `atualizacao-v3.sql`, o `atualizacao-v4.sql`, o `atualizacao-v5.sql`, o `atualizacao-v6.sql`, o `atualizacao-v7.sql`, o `atualizacao-v8.sql`, o `atualizacao-v9.sql`, o `atualizacao-v10.sql`, o `atualizacao-v11.sql` e o `atualizacao-v12.sql`. Cada sala vira uma comunidade
+   Depois faça o mesmo com o `atualizacao-v3.sql` (cria os canais) o `atualizacao-v4.sql` (foto de perfil) o `atualizacao-v5.sql` (foto da comunidade) o `atualizacao-v6.sql` (imagens no chat) o `atualizacao-v7.sql` (apagar mensagens) o `atualizacao-v8.sql` (responder, editar e reagir), o `atualizacao-v9.sql` (garante que ninguém vê comunidade de que não é membro), o `atualizacao-v10.sql` (mensagens diretas), o `atualizacao-v11.sql` (fixar mensagens), o `atualizacao-v12.sql` (soundboard) e o `atualizacao-v13.sql` (cargos e permissões).
+   > **Já usava a versão antiga (salas)?** Rode só o `atualizacao-v3.sql`, o `atualizacao-v4.sql`, o `atualizacao-v5.sql`, o `atualizacao-v6.sql`, o `atualizacao-v7.sql`, o `atualizacao-v8.sql`, o `atualizacao-v9.sql`, o `atualizacao-v10.sql`, o `atualizacao-v11.sql`, o `atualizacao-v12.sql` e o `atualizacao-v13.sql`. Cada sala vira uma comunidade
    > com o canal de texto `geral` (com todo o chat antigo) e o canal de voz `Geral`.
 3. Vá em **Authentication → Sign In / Providers → Email**:
    - Para facilitar entre amigos, desligue **Confirm email** (assim a conta funciona na hora).
@@ -98,6 +98,7 @@ adicione no `ICE_SERVERS` do `config.js` (há um exemplo comentado lá).
 | `atualizacao-v10.sql` | Mensagens diretas (DM) entre quem está numa mesma comunidade |
 | `atualizacao-v11.sql` | Fixar mensagens (dono da comunidade, ou qualquer um numa DM) |
 | `atualizacao-v12.sql` | Soundboard: sons enviados pela comunidade (até 40, 1 MB cada) |
+| `atualizacao-v13.sql` | Cargos e permissões (canais, apagar e fixar mensagens, expulsar, sons) |
 | `api/previa.js` | Função da Vercel que monta a prévia dos links do chat |
 | `api/buscar.js` | Função da Vercel que busca músicas no YouTube (`/m`) |
 | `assets/logo.svg` | Logo do Orbyt |

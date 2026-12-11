@@ -69,6 +69,8 @@ const infoCanais = new Map();                      // canalId -> { nome, tipo } 
 function toast(texto, ms = 2600) {
   const t = $('toast');
   t.textContent = texto;
+  // popover: fica por cima até de uma janela (dialog) aberta
+  try { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch {}
   t.classList.add('show');
   clearTimeout(toast._t);
   toast._t = setTimeout(() => t.classList.remove('show'), ms);
@@ -146,7 +148,14 @@ const meuJogo = () => (mostrarJogo && jogoAtual ? jogoAtual : null);
 // mensagens fixadas do canal aberto (ver MENSAGENS FIXADAS)
 const fixadas = new Map();    // id -> mensagem
 let temV11 = true;            // banco com a atualizacao-v11.sql
-const podeFixar = () => souDono() || !!comunidade?.dm;
+// cargos da comunidade aberta (ver CARGOS E PERMISSÕES)
+let cargos = [];              // [{ id, nome, cor, posicao, permissoes }]
+let cargosMembros = [];       // [{ cargo_id, user_id }]
+let temV13 = true;            // banco com a atualizacao-v13.sql
+const cargosDe = id => cargos.filter(c => cargosMembros.some(x => x.user_id === id && x.cargo_id === c.id));
+// dono pode tudo; os outros, o que os cargos deles dão
+const posso = perm => souDono() || (!!comunidade && !comunidade.dm && cargosDe(eu?.id).some(c => c.permissoes.includes(perm)));
+const podeFixar = () => posso('fixar') || !!comunidade?.dm;
 // o que realmente sai pro microfone da call agora
 const transmitindoVoz = () => !micMutado && !surdo && (!modoPtt || pttApertado);
 const pintarRange = r => r.style.setProperty('--p', r.value / r.max * 100 + '%');
@@ -761,12 +770,13 @@ $('btnCom').onclick = () => {
   const dono = souDono();
   abrirMenu($('btnCom'), [
     { ic: 'userPlus', txt: 'Convidar pessoas', destaque: true, acao: convidar },
-    ...(dono ? [
+    { ic: dono ? 'shield' : 'users', txt: dono ? 'Cargos e membros' : 'Membros', acao: abrirCargos },
+    ...(posso('canais') ? [
       '-',
       { ic: 'hash', txt: 'Criar canal de texto', acao: () => criarCanal('texto') },
       { ic: 'volume2', txt: 'Criar canal de voz', acao: () => criarCanal('voz') },
-      { ic: 'pencil', txt: 'Editar comunidade', acao: abrirComCard },
     ] : []),
+    ...(dono ? [{ ic: 'pencil', txt: 'Editar comunidade', acao: abrirComCard }] : []),
     '-',
     dono
       ? { ic: 'trash', txt: 'Apagar comunidade', perigo: true, acao: removerComunidade }
@@ -929,6 +939,8 @@ async function abrirComunidade(s, canalId) {
     renderRail();
     await carregarCanais();
     if (comunidade?.id !== s.id) return; // trocou de comunidade no meio do carregamento
+    await carregarCargos();
+    if (comunidade?.id !== s.id) return;
     conectarCanal();
   }
   const ultimos = guardado.ler('ultimoCanal', {});
@@ -1062,6 +1074,8 @@ async function sairDaComunidade() {
   membros = new Map();
   comunidade = null;
   canais = [];
+  cargos = [];
+  cargosMembros = [];
   vistoId = null;
   fecharFlutuantes();
 }
@@ -1071,7 +1085,7 @@ $('btnAddTexto').onclick = () => criarCanal('texto');
 $('btnAddVoz').onclick = () => criarCanal('voz');
 
 async function criarCanal(tipo) {
-  if (!souDono()) return;
+  if (!posso('canais')) return;
   const voz = tipo === 'voz';
   let nome = await pedirTexto({
     titulo: voz ? 'Criar canal de voz' : 'Criar canal de texto',
@@ -1168,6 +1182,10 @@ function conectarCanal() {
       if (vozCom?.id === comId) vozCom.nome = payload.nome;
       if (canal === ch) aplicarNomeComunidade(payload.nome);
       else { renderRail(); renderPainelVoz(); }
+    })
+    .on('broadcast', { event: 'cargos' }, () => { if (canal === ch) carregarCargos(); })
+    .on('broadcast', { event: 'expulso' }, ({ payload }) => {
+      if (minha() && payload?.user === eu?.id) talvezExpulso(comId, ch);
     })
     .on('broadcast', { event: 'canais' }, () => {
       if (canal === ch) carregarCanais();
@@ -3508,7 +3526,7 @@ function renderCanais() {
   const lt = $('listaTexto'), lv = $('listaVoz');
   lt.innerHTML = '';
   lv.innerHTML = '';
-  const dono = souDono();
+  const dono = posso('canais'); // dono ou cargo com "Gerenciar canais"
   $('btnAddTexto').hidden = $('btnAddVoz').hidden = !dono;
 
   for (const c of canais) {
@@ -3990,7 +4008,11 @@ function adicionarMensagem(msg) {
     nome.title = 'Mandar mensagem direta';
     nome.onclick = () => abrirDm(msg.user_id);
   }
-  cab.append(nome, elem('span', 'hora', hora(msg.criado_em)));
+  const tags = elem('span', 'tags-cargo');
+  tags.dataset.tagsUser = msg.user_id;
+  const tg = tagCargo(msg.user_id);
+  if (tg) tags.appendChild(tg);
+  cab.append(nome, tags, elem('span', 'hora', hora(msg.criado_em)));
   if (msg.responde_a) corpo.appendChild(criarCitacao(msg.responde_a));
   corpo.appendChild(cab);
 
@@ -4010,8 +4032,8 @@ function adicionarMensagem(msg) {
     acao('reply', 'Responder', () => responder(msg));
     if (podeFixar()) acao('pin', fixadas.has(msg.id) ? 'Desafixar' : 'Fixar', () => alternarFixada(msg.id)).dataset.fixar = '';
     if (msg.user_id === eu.id && msg.texto) acao('pencil', 'Editar (↑ edita a última)', () => iniciarEdicao(msg.id));
-    if (msg.user_id === eu.id || souDono()) {
-      acao('trash', msg.user_id === eu.id ? 'Apagar (Shift+clique apaga sem perguntar)' : 'Apagar mensagem (dono)', e => apagarMensagem(msg, e.shiftKey), ' perigo');
+    if (msg.user_id === eu.id || posso('mensagens')) {
+      acao('trash', msg.user_id === eu.id ? 'Apagar (Shift+clique apaga sem perguntar)' : 'Apagar mensagem (moderação)', e => apagarMensagem(msg, e.shiftKey), ' perigo');
     }
     el.appendChild(acoes);
   }
@@ -4403,7 +4425,7 @@ const tocandoSons = new Set();
 const sonsRecebidos = new Map(); // quem -> [horários] (anti-spam)
 let ultimoSomEnviado = 0;
 const avisarV12 = () => toast('Falta atualizar o banco: rode o arquivo atualizacao-v12.sql no Supabase.', 7000);
-const possoApagarSom = s => s.user_id === eu?.id || (!!vozCom && vozCom.dono === eu?.id);
+const possoApagarSom = s => s.user_id === eu?.id || (!!vozCom && (vozCom.dono === eu?.id || (vozCom.id === comunidade?.id && posso('sons'))));
 
 async function carregarSons(forcar = false) {
   const com = vozCom;
@@ -4787,6 +4809,383 @@ async function apagarSom(s) {
   buffersSom.delete(s.url);
   canalVoz?.send({ type: 'broadcast', event: 'sons', payload: {} });
   if (!$('popSons').hidden) renderSons();
+}
+
+/* =====================================================================
+   CARGOS E PERMISSÕES
+   O dono cria cargos (nome, cor e permissões) e dá pra quem quiser. As regras do
+   banco (atualizacao-v13.sql) é que garantem: aqui só mostra/esconde os botões.
+   ===================================================================== */
+const PERMISSOES = [
+  ['canais', 'Gerenciar canais', 'Criar, renomear e apagar canais.'],
+  ['mensagens', 'Apagar mensagens', 'Apagar a mensagem de qualquer pessoa.'],
+  ['fixar', 'Fixar mensagens', 'Fixar e desafixar mensagens nos canais.'],
+  ['expulsar', 'Expulsar membros', 'Tirar alguém da comunidade (menos o dono e quem também pode expulsar).'],
+  ['sons', 'Gerenciar sons', 'Apagar sons do soundboard enviados por outras pessoas.'],
+];
+const PALETA_CARGOS = ['#5a7cff', '#2fbf71', '#f5a524', '#ef4655', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#64748b', '#eab308'];
+const MAX_CARGOS = 20;
+const avisarCargos = () => canal?.send({ type: 'broadcast', event: 'cargos', payload: {} });
+const minhasPerms = () => (souDono() ? 'dono' : cargosDe(eu?.id).flatMap(c => c.permissoes).sort().join(','));
+
+async function carregarCargos() {
+  const com = comunidade;
+  if (!com || com.dm || !temV13) { cargos = []; cargosMembros = []; return; }
+  const antes = minhasPerms();
+  const [a, b] = await Promise.all([
+    sb.from('cargos').select('id, nome, cor, posicao, permissoes').eq('sala_id', com.id)
+      .order('posicao', { ascending: true }).order('criado_em', { ascending: true }),
+    sb.from('cargos_membros').select('cargo_id, user_id').eq('sala_id', com.id),
+  ]);
+  if (comunidade?.id !== com.id) return;
+  const erro = a.error || b.error;
+  if (erro) {
+    if (/cargos|relation|schema cache/i.test(erro.message)) temV13 = false;
+    cargos = []; cargosMembros = [];
+  } else {
+    cargos = a.data.filter(c => /^#[0-9a-f]{6}$/i.test(c.cor)).map(c => ({ ...c, permissoes: c.permissoes || [] }));
+    cargosMembros = b.data;
+  }
+  renderCanais();
+  atualizarTagsCargo();
+  if ($('dlgCargos').open) renderCargosDlg();
+  // minhas permissões mudaram: refaz o chat pra aparecer/sumir os botões (apagar, fixar)
+  if (antes !== minhasPerms() && chatCanal && !vendoAntigas) voltarAoPresente();
+}
+
+// etiqueta ao lado do nome no chat: coroa do dono ou o cargo mais alto
+function tagCargo(userId) {
+  if (!comunidade || comunidade.dm) return null;
+  if (userId === comunidade.dono) {
+    const t = elem('span', 'tag-dono');
+    t.innerHTML = ic('crown', 13);
+    t.title = 'Dono da comunidade';
+    return t;
+  }
+  const meus = cargosDe(userId);
+  if (!meus.length) return null;
+  const t = elem('span', 'cargo-tag', meus[0].nome);
+  t.style.setProperty('--cor', meus[0].cor);
+  t.title = (meus.length > 1 ? 'Cargos: ' : 'Cargo: ') + meus.map(c => c.nome).join(', ');
+  return t;
+}
+function atualizarTagsCargo() {
+  document.querySelectorAll('#mensagens .tags-cargo').forEach(s => {
+    const t = tagCargo(s.dataset.tagsUser);
+    s.replaceChildren(...(t ? [t] : []));
+  });
+}
+
+/* ---------- janela "Cargos e membros" ---------- */
+let abaCargos = 'membros', cargoAberto = null, membroAberto = null, buscaMembro = '', membrosLista = null, rascunho = null;
+
+async function abrirCargos() {
+  if (!comunidade || comunidade.dm) return;
+  fecharFlutuantes();
+  membrosPorCom.delete(comunidade.id);
+  abaCargos = 'membros'; cargoAberto = null; membroAberto = null; buscaMembro = ''; membrosLista = null; rascunho = null;
+  $('dlgCargos').showModal();
+  renderCargosDlg();
+  const com = comunidade.id;
+  const ids = await membrosDaComunidade();
+  if (comunidade?.id !== com || !$('dlgCargos').open) return;
+  membrosLista = ids;
+  await carregarCargos();
+  if ($('dlgCargos').open) renderCargosDlg();
+}
+$('cgFechar').onclick = () => $('dlgCargos').close();
+document.querySelectorAll('#cgAbas [data-aba]').forEach(b => {
+  b.onclick = () => { abaCargos = b.dataset.aba; renderCargosDlg(); };
+});
+
+function renderCargosDlg() {
+  if (!comunidade) return $('dlgCargos').close();
+  const dono = souDono();
+  if (!dono) abaCargos = 'membros';
+  $('cgTitulo').textContent = dono ? 'Cargos e membros' : 'Membros';
+  $('cgSub').textContent = comunidade.nome;
+  $('cgAbas').hidden = !dono;
+  document.querySelectorAll('#cgAbas [data-aba]').forEach(b => b.classList.toggle('ativo', b.dataset.aba === abaCargos));
+  const box = $('cgConteudo');
+  box.innerHTML = '';
+  if (!temV13) box.appendChild(elem('p', 'cg-aviso', 'Falta rodar o atualizacao-v13.sql no Supabase pra usar cargos e expulsar membros.'));
+  if (abaCargos === 'cargos') renderAbaCargos(box);
+  else renderAbaMembros(box);
+}
+
+const podeExpulsar = id => temV13 && posso('expulsar') && id !== eu?.id && id !== comunidade?.dono
+  && (souDono() || !cargosDe(id).some(c => c.permissoes.includes('expulsar')));
+
+function renderAbaMembros(box) {
+  if (!membrosLista) return box.appendChild(elem('p', 'fix-vazio', 'Carregando membros…'));
+  const busca = elem('input', 'cg-busca');
+  busca.placeholder = `Buscar entre ${membrosLista.length} membro${membrosLista.length > 1 ? 's' : ''}…`;
+  busca.maxLength = 40;
+  busca.value = buscaMembro;
+  const lista = elem('div', 'cg-lista');
+  busca.oninput = () => { buscaMembro = busca.value; renderListaMembros(lista); };
+  box.append(busca, lista);
+  if (souDono() && temV13 && !cargos.length) {
+    box.insertBefore(elem('p', 'cg-dica', 'Crie cargos na aba "Cargos" pra dar permissões pra galera.'), lista);
+  }
+  renderListaMembros(lista);
+}
+
+function renderListaMembros(lista) {
+  lista.innerHTML = '';
+  const dono = souDono();
+  const nomeDe = id => perfis.get(id)?.apelido || '?';
+  const ordem = id => (id === comunidade.dono ? -1 : cargosDe(id).length ? cargos.indexOf(cargosDe(id)[0]) : 999);
+  const termo = buscaMembro.trim().toLowerCase();
+  const ids = membrosLista
+    .filter(id => !termo || nomeDe(id).toLowerCase().includes(termo))
+    .sort((a, b) => ordem(a) - ordem(b) || nomeDe(a).localeCompare(nomeDe(b), 'pt-BR'));
+  if (!ids.length) return lista.appendChild(elem('p', 'fix-vazio', 'Ninguém com esse nome.'));
+  for (const id of ids) {
+    const p = perfis.get(id) || { apelido: '?', cor: '#555' };
+    const linha = elem('div', 'cg-membro' + (membroAberto === id ? ' aberto' : ''));
+    const topo = elem('div', 'cg-membro-topo');
+    const av = criarAvatar(id, p.apelido, p.cor, 34);
+    delete av.dataset.av;
+    const info = elem('div', 'cg-membro-info');
+    const nome = elem('div', 'cg-membro-nome');
+    const n = elem('b', '', p.apelido);
+    n.style.color = p.cor;
+    nome.appendChild(n);
+    if (id === eu?.id) nome.append(elem('span', 'cg-voce', 'você'));
+    if (id === comunidade.dono) { const c = elem('span', 'tag-dono'); c.innerHTML = ic('crown', 13); c.title = 'Dono da comunidade'; nome.appendChild(c); }
+    const pills = elem('div', 'cg-pills');
+    for (const c of cargosDe(id)) {
+      const pill = elem('span', 'cargo-tag', c.nome);
+      pill.style.setProperty('--cor', c.cor);
+      pills.appendChild(pill);
+    }
+    info.append(nome, pills);
+    topo.append(av, info);
+    if (dono && temV13 && cargos.length) {
+      const b = elem('button', 'btn cg-mini');
+      b.type = 'button';
+      b.innerHTML = ic('shield', 14);
+      b.append(membroAberto === id ? 'Fechar' : 'Cargos');
+      b.onclick = () => { membroAberto = membroAberto === id ? null : id; renderListaMembros(lista); };
+      topo.appendChild(b);
+    }
+    if (podeExpulsar(id)) {
+      const k = elem('button', 'btn cg-mini perigo');
+      k.type = 'button';
+      k.textContent = 'Expulsar';
+      k.onclick = () => expulsarMembro(id);
+      topo.appendChild(k);
+    }
+    linha.appendChild(topo);
+    if (membroAberto === id && dono) {
+      const chips = elem('div', 'cg-chips');
+      for (const c of cargos) {
+        const tem = cargosMembros.some(x => x.user_id === id && x.cargo_id === c.id);
+        const chip = elem('button', 'cg-chip' + (tem ? ' on' : ''));
+        chip.type = 'button';
+        chip.style.setProperty('--cor', c.cor);
+        chip.innerHTML = ic(tem ? 'check' : 'plus', 13);
+        chip.append(c.nome);
+        chip.onclick = async () => { chip.disabled = true; await darCargo(id, c.id, !tem); };
+        chips.appendChild(chip);
+      }
+      linha.appendChild(chips);
+    }
+    lista.appendChild(linha);
+  }
+}
+
+async function darCargo(userId, cargoId, dar) {
+  const com = comunidade;
+  if (!com || !souDono()) return;
+  const r = dar
+    ? await sb.from('cargos_membros').insert({ sala_id: com.id, cargo_id: cargoId, user_id: userId })
+    : await sb.from('cargos_membros').delete().eq('cargo_id', cargoId).eq('user_id', userId);
+  if (r.error && !/duplicate/i.test(r.error.message)) toast('Não deu pra mudar o cargo: ' + r.error.message, 5000);
+  avisarCargos();
+  await carregarCargos();
+}
+
+async function expulsarMembro(id) {
+  const com = comunidade;
+  if (!com || !podeExpulsar(id)) return;
+  const nome = perfis.get(id)?.apelido || 'essa pessoa';
+  const ok = await confirmar(`Expulsar ${nome}?`, `${nome} sai de "${com.nome}" e perde os cargos. Dá pra voltar com o código de convite.`, 'Expulsar');
+  if (!ok) return;
+  const { data, error } = await sb.from('salas_membros').delete().eq('sala_id', com.id).eq('user_id', id).select('user_id');
+  if (error || !data?.length) return toast('Não deu pra expulsar' + (error ? ': ' + error.message : ' (sem permissão).'), 5000);
+  canal?.send({ type: 'broadcast', event: 'expulso', payload: { user: id } });
+  avisarCargos();
+  membrosLista = membrosLista?.filter(x => x !== id) || null;
+  membrosPorCom.delete(com.id);
+  toast(`${nome} foi expulso da comunidade.`, 3000);
+  await carregarCargos();
+  if ($('dlgCargos').open) renderCargosDlg();
+}
+
+// recebi o aviso de expulsão: confere no banco antes de acreditar
+async function talvezExpulso(comId, ch) {
+  await carregarComunidades();
+  if (comunidades.some(x => x.id === comId)) return;
+  if (canalVoz === ch) sairDaVoz({ navegar: false });
+  if (canal === ch) {
+    if ($('dlgCargos').open) $('dlgCargos').close();
+    await sairDaComunidade();
+    telaInicio();
+  }
+  toast('Você foi removido de uma comunidade.', 6000);
+}
+
+function renderAbaCargos(box) {
+  const topo = elem('div', 'cg-cargos-topo');
+  topo.append(elem('p', 'cg-dica', 'Cargos dão permissões pra galera ajudar a cuidar da comunidade. Só você, o dono, mexe neles. O primeiro da lista aparece ao lado do nome no chat.'));
+  const novo = elem('button', 'btn primario cg-novo');
+  novo.type = 'button';
+  novo.innerHTML = ic('plus', 15);
+  novo.append('Criar cargo');
+  novo.disabled = !temV13 || cargos.length >= MAX_CARGOS;
+  novo.onclick = criarCargo;
+  topo.appendChild(novo);
+  box.appendChild(topo);
+  const lista = elem('div', 'cg-lista');
+  box.appendChild(lista);
+  if (temV13 && !cargos.length) lista.appendChild(elem('p', 'fix-vazio', 'Nenhum cargo ainda. Crie um, por exemplo "Moderador".'));
+  cargos.forEach((c, i) => {
+    const aberto = cargoAberto === c.id;
+    const card = elem('div', 'cg-cargo' + (aberto ? ' aberto' : ''));
+    const cab = elem('button', 'cg-cargo-cab');
+    cab.type = 'button';
+    const ponto = elem('span', 'cg-ponto');
+    ponto.style.background = c.cor;
+    const qtd = cargosMembros.filter(x => x.cargo_id === c.id).length;
+    const resumo = c.permissoes.length ? PERMISSOES.filter(p => c.permissoes.includes(p[0])).map(p => p[1]).join(' · ') : 'Sem permissões';
+    const txt = elem('span', 'cg-cargo-txt');
+    txt.append(elem('b', '', c.nome), elem('small', '', `${qtd} membro${qtd === 1 ? '' : 's'} · ${resumo}`));
+    cab.append(ponto, txt);
+    cab.insertAdjacentHTML('beforeend', ic(aberto ? 'chevronUp' : 'chevronDown', 16));
+    cab.onclick = () => {
+      cargoAberto = aberto ? null : c.id;
+      rascunho = aberto ? null : { nome: c.nome, cor: c.cor, permissoes: new Set(c.permissoes) };
+      renderCargosDlg();
+    };
+    card.appendChild(cab);
+    if (aberto && rascunho) card.appendChild(editorCargo(c, i));
+    lista.appendChild(card);
+  });
+}
+
+function editorCargo(c, i) {
+  const ed = elem('div', 'cg-editor');
+  const lNome = elem('label', 'cg-campo');
+  lNome.append(elem('span', '', 'Nome'));
+  const inNome = elem('input');
+  inNome.maxLength = 24;
+  inNome.value = rascunho.nome;
+  inNome.oninput = () => { rascunho.nome = inNome.value; };
+  lNome.appendChild(inNome);
+  const lCor = elem('div', 'cg-campo');
+  lCor.append(elem('span', '', 'Cor'));
+  const cores = elem('div', 'cg-cores');
+  for (const cor of PALETA_CARGOS) {
+    const b = elem('button', 'cg-cor' + (rascunho.cor.toLowerCase() === cor ? ' on' : ''));
+    b.type = 'button';
+    b.style.background = cor;
+    b.title = cor;
+    b.onclick = () => { rascunho.cor = cor; cores.querySelectorAll('.cg-cor').forEach(x => x.classList.toggle('on', x === b)); };
+    cores.appendChild(b);
+  }
+  lCor.appendChild(cores);
+  const perms = elem('div', 'cg-perms');
+  for (const [k, titulo, desc] of PERMISSOES) {
+    const l = elem('label', 'cg-perm');
+    const t = elem('span', 'cg-perm-txt');
+    t.append(elem('b', '', titulo), elem('small', '', desc));
+    const chk = elem('input');
+    chk.type = 'checkbox';
+    chk.checked = rascunho.permissoes.has(k);
+    chk.onchange = () => { chk.checked ? rascunho.permissoes.add(k) : rascunho.permissoes.delete(k); };
+    l.append(t, chk);
+    perms.appendChild(l);
+  }
+  const botoes = elem('div', 'cg-botoes');
+  const subir = elem('button', 'btn cg-mini');
+  subir.type = 'button';
+  subir.innerHTML = ic('chevronUp', 14);
+  subir.append('Subir');
+  subir.title = 'Subir na lista (o de cima aparece no chat)';
+  subir.disabled = i === 0;
+  subir.onclick = () => moverCargo(i, -1);
+  const apagar = elem('button', 'btn cg-mini perigo', 'Apagar cargo');
+  apagar.type = 'button';
+  apagar.onclick = () => apagarCargo(c);
+  const salvar = elem('button', 'btn primario', 'Salvar');
+  salvar.type = 'button';
+  salvar.onclick = () => salvarCargo(c, salvar);
+  botoes.append(subir, apagar, elem('span', 'espaco'), salvar);
+  ed.append(lNome, lCor, elem('div', 'cg-rotulo', 'Permissões'), perms, botoes);
+  return ed;
+}
+
+async function criarCargo() {
+  const com = comunidade;
+  if (!com || !souDono() || cargos.length >= MAX_CARGOS) return;
+  const posicao = cargos.reduce((m, c) => Math.max(m, c.posicao), -1) + 1;
+  const { data, error } = await sb.from('cargos')
+    .insert({ sala_id: com.id, nome: 'Novo cargo', cor: PALETA_CARGOS[cargos.length % PALETA_CARGOS.length], posicao, permissoes: [] })
+    .select('id, nome, cor, posicao, permissoes').single();
+  if (error) {
+    if (/relation|schema cache/i.test(error.message)) { temV13 = false; renderCargosDlg(); return; }
+    return toast('Não deu pra criar o cargo: ' + error.message, 5000);
+  }
+  cargos.push({ ...data, permissoes: data.permissoes || [] });
+  cargoAberto = data.id;
+  rascunho = { nome: data.nome, cor: data.cor, permissoes: new Set() };
+  avisarCargos();
+  renderCargosDlg();
+  setTimeout(() => { const i = document.querySelector('#cgConteudo .cg-editor input'); i?.focus(); i?.select(); }, 0);
+}
+
+async function salvarCargo(c, btn) {
+  const nome = rascunho.nome.trim().slice(0, 24);
+  if (!nome) return toast('Dê um nome pro cargo.', 3000);
+  btn.disabled = true;
+  const { data, error } = await sb.from('cargos')
+    .update({ nome, cor: rascunho.cor, permissoes: PERMISSOES.map(p => p[0]).filter(k => rascunho.permissoes.has(k)) })
+    .eq('id', c.id).select('id');
+  btn.disabled = false;
+  if (error || !data?.length) return toast('Não deu pra salvar' + (error ? ': ' + error.message : '.'), 5000);
+  cargoAberto = null;
+  rascunho = null;
+  avisarCargos();
+  toast(`Cargo "${nome}" salvo.`, 2500);
+  await carregarCargos();
+}
+
+async function apagarCargo(c) {
+  const qtd = cargosMembros.filter(x => x.cargo_id === c.id).length;
+  const ok = await confirmar(`Apagar o cargo "${c.nome}"?`, qtd ? `${qtd} membro${qtd > 1 ? 's perdem' : ' perde'} esse cargo e as permissões dele.` : 'Ninguém tem esse cargo agora.', 'Apagar cargo');
+  if (!ok) return;
+  const { error } = await sb.from('cargos').delete().eq('id', c.id);
+  if (error) return toast('Não deu pra apagar: ' + error.message, 5000);
+  cargoAberto = null;
+  rascunho = null;
+  avisarCargos();
+  await carregarCargos();
+}
+
+async function moverCargo(i, dir) {
+  const a = cargos[i], b = cargos[i + dir];
+  if (!a || !b) return;
+  // troca as posições (e garante que fiquem diferentes)
+  const pa = b.posicao === a.posicao ? a.posicao + dir : b.posicao, pb = a.posicao;
+  const [r1, r2] = await Promise.all([
+    sb.from('cargos').update({ posicao: pa }).eq('id', a.id),
+    sb.from('cargos').update({ posicao: pb }).eq('id', b.id),
+  ]);
+  if (r1.error || r2.error) return toast('Não deu pra mover: ' + (r1.error || r2.error).message, 5000);
+  avisarCargos();
+  await carregarCargos();
 }
 
 /* =====================================================================
