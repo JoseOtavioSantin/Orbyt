@@ -225,10 +225,10 @@ function abrirMenu(ancora, itens, opcoes) {
   posicionar(m, ancora, opcoes);
 }
 
-function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas', 'popBusca']) $(id).hidden = true; }
+function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas', 'popBusca', 'popSons']) $(id).hidden = true; }
 document.addEventListener('mousedown', e => {
   if (e.target.closest('.modal')) return; // confirmação aberta por cima de um card
-  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas', 'popBusca']) {
+  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas', 'popBusca', 'popSons']) {
     const el = $(id);
     if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) el.hidden = true;
   }
@@ -1157,6 +1157,8 @@ function conectarCanal() {
     })
     .on('broadcast', { event: 'musica' }, ({ payload }) => { if (canalVoz === ch) receberMusica(payload); })
     .on('broadcast', { event: 'musica?' }, ({ payload }) => { if (canalVoz === ch) responderMusica(payload); })
+    .on('broadcast', { event: 'som' }, ({ payload }) => { if (canalVoz === ch) receberSom(payload); })
+    .on('broadcast', { event: 'sons' }, () => { if (canalVoz === ch) carregarSons(true); })
     .on('broadcast', { event: 'com' }, ({ payload }) => {
       if (!minha() || !payload) return;
       if ('foto' in payload) aplicarFotoComunidade(comId, fotoValida(payload.foto) ? payload.foto : null);
@@ -1290,6 +1292,7 @@ async function entrarNaVoz(id) {
   reconciliarPeers();
   renderTudo();
   pedirMusica(); // quem já está na call manda o que está tocando
+  carregarSons();
 }
 
 function sairDaVoz({ publicar = true, navegar = true } = {}) {
@@ -1307,6 +1310,10 @@ function sairDaVoz({ publicar = true, navegar = true } = {}) {
   telasMudas.clear();
   numTelas = 0;
   pararMusica();
+  pararSons();
+  sonsCom = [];
+  sonsComDe = null;
+  $('popSons').hidden = true;
   $('telas').innerHTML = '';
   $('audios').innerHTML = '';
   bip('sair');
@@ -4365,6 +4372,421 @@ function renderFixadas() {
     }
     lista.appendChild(it);
   }
+}
+
+/* =====================================================================
+   SOUNDBOARD
+   Sons curtos na call: os do Orbyt (gerados aqui mesmo, sem arquivo) e os que a
+   galera envia pra comunidade (atualizacao-v12.sql). Quem clica avisa por broadcast
+   e cada um toca no próprio computador (não passa pelo microfone).
+   ===================================================================== */
+const SONS_PRONTOS = [
+  { id: 'p:buzina', nome: 'Buzina', emoji: '📯' },
+  { id: 'p:badumtss', nome: 'Ba-dum-tss', emoji: '🥁' },
+  { id: 'p:triste', nome: 'Trombone triste', emoji: '🎺' },
+  { id: 'p:aplausos', nome: 'Aplausos', emoji: '👏' },
+  { id: 'p:grilos', nome: 'Grilos', emoji: '🦗' },
+  { id: 'p:sino', nome: 'Sino', emoji: '🔔' },
+  { id: 'p:moeda', nome: 'Moeda', emoji: '🪙' },
+  { id: 'p:boing', nome: 'Boing', emoji: '🌀' },
+  { id: 'p:tada', nome: 'Tcharam', emoji: '🎉' },
+];
+const PREFIXO_SONS = SUPABASE_URL.replace(/\/$/, '') + '/storage/v1/object/public/sons/';
+const somValido = url => typeof url === 'string' && url.startsWith(PREFIXO_SONS) && !/["'()\\\s]/.test(url);
+const MAX_SONS = 40, MAX_BYTES_SOM = 1024 * 1024, MAX_SEG_SOM = 8;
+let sonsCom = [];             // sons da comunidade da call
+let sonsComDe = null;         // de qual comunidade são
+let temV12 = true;
+let volSons = guardado.ler('volSons', 0.6);
+const buffersSom = new Map(); // url -> Promise<AudioBuffer>
+const tocandoSons = new Set();
+const sonsRecebidos = new Map(); // quem -> [horários] (anti-spam)
+let ultimoSomEnviado = 0;
+const avisarV12 = () => toast('Falta atualizar o banco: rode o arquivo atualizacao-v12.sql no Supabase.', 7000);
+const possoApagarSom = s => s.user_id === eu?.id || (!!vozCom && vozCom.dono === eu?.id);
+
+async function carregarSons(forcar = false) {
+  const com = vozCom;
+  if (!com || !temV12) return;
+  if (!forcar && sonsComDe === com.id) return;
+  const { data, error } = await sb.from('sons').select('id, user_id, nome, emoji, url').eq('sala_id', com.id).order('criado_em');
+  if (vozCom?.id !== com.id) return;
+  if (error) {
+    if (/sons|relation|schema cache/i.test(error.message)) temV12 = false;
+    sonsCom = [];
+  } else sonsCom = data.filter(s => somValido(s.url));
+  sonsComDe = com.id;
+  if (!$('popSons').hidden) renderSons();
+}
+
+/* ---------- tocar ---------- */
+function bufferDe(url) {
+  if (!buffersSom.has(url)) {
+    const p = fetch(url)
+      .then(r => { if (!r.ok) throw new Error('som ' + r.status); return r.arrayBuffer(); })
+      .then(b => garantirAudioCtx().decodeAudioData(b));
+    p.catch(() => buffersSom.delete(url));
+    buffersSom.set(url, p);
+  }
+  return buffersSom.get(url);
+}
+
+function tocarSom(som, { sempre = false } = {}) {
+  if (!sempre && (surdo || volumeGeral <= 0 || volSons <= 0)) return;
+  if (tocandoSons.size >= 4) return; // no máximo 4 ao mesmo tempo
+  const ctx = garantirAudioCtx();
+  ctx.resume?.();
+  const saida = ctx.createGain();
+  saida.gain.value = Math.max(0.05, volSons) * Math.min(1, Math.max(0.05, volumeGeral));
+  saida.connect(ctx.destination);
+  tocandoSons.add(saida);
+  const acabar = () => { tocandoSons.delete(saida); try { saida.disconnect(); } catch {} };
+  if (som.id.startsWith('p:')) {
+    try {
+      const dur = SINTESE[som.id]?.(ctx, saida, ctx.currentTime + 0.03) ?? 0;
+      setTimeout(acabar, (dur + 0.4) * 1000);
+    } catch { acabar(); }
+    return;
+  }
+  bufferDe(som.url).then(buf => {
+    if (!tocandoSons.has(saida)) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(saida);
+    src.onended = acabar;
+    src.start();
+    src.stop(ctx.currentTime + MAX_SEG_SOM);
+  }).catch(acabar);
+}
+function pararSons() {
+  for (const g of tocandoSons) { try { g.disconnect(); } catch {} }
+  tocandoSons.clear();
+}
+
+// pedacinhos pra montar os sons do Orbyt
+function envelope(ctx, t, ataque, pico, dur) {
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(pico, t + ataque);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  return g;
+}
+function tom(ctx, out, tipo, f, t, dur, pico = 0.3, ataque = 0.01) {
+  const o = ctx.createOscillator();
+  o.type = tipo;
+  o.frequency.setValueAtTime(f, t);
+  o.connect(envelope(ctx, t, ataque, pico, dur)).connect(out);
+  o.start(t);
+  o.stop(t + dur + 0.05);
+  return o;
+}
+function ruido(ctx, out, t, dur, pico, filtro, freq, q = 1) {
+  const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = ctx.createBufferSource();
+  s.buffer = b;
+  const f = ctx.createBiquadFilter();
+  f.type = filtro;
+  f.frequency.value = freq;
+  f.Q.value = q;
+  s.connect(f).connect(envelope(ctx, t, 0.003, pico, dur)).connect(out);
+  s.start(t);
+  s.stop(t + dur + 0.02);
+}
+function passaBaixa(ctx, out, freq) {
+  const f = ctx.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = freq;
+  f.connect(out);
+  return f;
+}
+function vibrato(ctx, o, t, dur, hz, prof) {
+  const l = ctx.createOscillator(), g = ctx.createGain();
+  l.frequency.value = hz;
+  g.gain.value = prof;
+  l.connect(g).connect(o.frequency);
+  l.start(t);
+  l.stop(t + dur + 0.05);
+}
+
+// cada um toca a partir de t e devolve quanto tempo dura (s)
+const SINTESE = {
+  'p:buzina'(ctx, out, t) {
+    const lp = passaBaixa(ctx, out, 2600);
+    for (const [ini, dur] of [[0, 0.2], [0.26, 0.2], [0.52, 0.95]]) {
+      for (const f of [370, 466, 554, 740]) vibrato(ctx, tom(ctx, lp, 'sawtooth', f, t + ini, dur, 0.06, 0.02), t + ini, dur, 7, 4);
+    }
+    return 1.5;
+  },
+  'p:badumtss'(ctx, out, t) {
+    for (const [ini, f] of [[0, 190], [0.17, 140]]) {
+      const o = tom(ctx, out, 'sine', f, t + ini, 0.22, 0.6, 0.004);
+      o.frequency.exponentialRampToValueAtTime(f * 0.5, t + ini + 0.2);
+      ruido(ctx, out, t + ini, 0.06, 0.15, 'lowpass', 1200);
+    }
+    tom(ctx, out, 'sine', 95, t + 0.4, 0.25, 0.6, 0.004).frequency.exponentialRampToValueAtTime(50, t + 0.62);
+    ruido(ctx, out, t + 0.42, 0.9, 0.35, 'highpass', 7000);
+    return 1.35;
+  },
+  'p:triste'(ctx, out, t) {
+    const lp = passaBaixa(ctx, out, 1100);
+    const notas = [[392, 0.42], [370, 0.42], [349, 0.42], [330, 1.25]];
+    let x = 0;
+    for (const [f, dur] of notas) {
+      const o = tom(ctx, lp, 'sawtooth', f, t + x, dur, 0.22, 0.05);
+      if (dur > 1) vibrato(ctx, o, t + x + 0.2, dur, 5.5, 9);
+      x += dur + 0.04;
+    }
+    return x;
+  },
+  'p:aplausos'(ctx, out, t) {
+    for (let i = 0; i < 70; i++) {
+      const ini = Math.random() * 1.9;
+      const fim = 1 - ini / 2.4; // vai sumindo
+      ruido(ctx, out, t + ini, 0.03 + Math.random() * 0.04, 0.25 * fim + 0.03, 'bandpass', 900 + Math.random() * 1600, 1.2);
+    }
+    return 2.1;
+  },
+  'p:grilos'(ctx, out, t) {
+    for (let g = 0; g < 4; g++) {
+      for (let i = 0; i < 3; i++) tom(ctx, out, 'sine', 4300 + (g % 2) * 250, t + g * 0.55 + i * 0.06, 0.035, 0.08, 0.004);
+    }
+    return 2.1;
+  },
+  'p:sino'(ctx, out, t) {
+    for (const [mult, pico, dur] of [[1, 0.28, 2.4], [2.76, 0.12, 1.5], [5.4, 0.06, 0.9], [8.93, 0.03, 0.5]]) {
+      tom(ctx, out, 'sine', 660 * mult, t, dur, pico, 0.004);
+    }
+    return 2.4;
+  },
+  'p:moeda'(ctx, out, t) {
+    tom(ctx, out, 'square', 988, t, 0.08, 0.08, 0.003);
+    tom(ctx, out, 'square', 1319, t + 0.08, 0.45, 0.08, 0.003);
+    return 0.6;
+  },
+  'p:boing'(ctx, out, t) {
+    const o = tom(ctx, out, 'sine', 120, t, 0.85, 0.4, 0.005);
+    o.frequency.exponentialRampToValueAtTime(420, t + 0.09);
+    vibrato(ctx, o, t + 0.09, 0.8, 13, 60);
+    return 0.9;
+  },
+  'p:tada'(ctx, out, t) {
+    const lp = passaBaixa(ctx, out, 3500);
+    tom(ctx, lp, 'triangle', 523, t, 0.12, 0.25, 0.005);
+    tom(ctx, lp, 'triangle', 659, t + 0.1, 0.12, 0.25, 0.005);
+    for (const f of [523, 659, 784, 1047]) tom(ctx, lp, 'sawtooth', f, t + 0.22, 1, 0.06, 0.01);
+    ruido(ctx, out, t + 0.22, 0.6, 0.12, 'highpass', 8000);
+    return 1.3;
+  },
+};
+
+/* ---------- mandar e receber ---------- */
+function apertarSom(som, soParaMim = false) {
+  if (soParaMim || !vozId) return tocarSom(som, { sempre: true }); // Shift+clique (ou fora da call): só eu ouço
+  const agora = Date.now();
+  if (agora - ultimoSomEnviado < 700) return;
+  ultimoSomEnviado = agora;
+  tocarSom(som);
+  mostrarSomNoCard(eu.id, som);
+  canalVoz?.send({ type: 'broadcast', event: 'som', payload: { voz: vozId, de: eu.id, som: som.id } });
+}
+
+async function receberSom(p) {
+  if (!vozId || !p || p.voz !== vozId || typeof p.som !== 'string' || typeof p.de !== 'string' || p.de === eu?.id) return;
+  if (membrosVoz.get(p.de)?.voz !== vozId) return; // só quem está na call
+  if (volumes[p.de] === 0) return;                  // a pessoa está silenciada pra mim
+  const agora = Date.now();
+  const ts = (sonsRecebidos.get(p.de) || []).filter(x => agora - x < 5000);
+  if (ts.length >= 4) return; // no máximo 4 sons a cada 5 s por pessoa
+  ts.push(agora);
+  sonsRecebidos.set(p.de, ts);
+  let som = SONS_PRONTOS.find(s => s.id === p.som) || sonsCom.find(s => s.id === p.som);
+  if (!som && !p.som.startsWith('p:')) {
+    await carregarSons(true); // som novo que eu ainda não tinha
+    som = sonsCom.find(s => s.id === p.som);
+  }
+  if (!som || !vozId) return;
+  tocarSom(som);
+  mostrarSomNoCard(p.de, som);
+}
+
+function mostrarSomNoCard(id, som) {
+  const card = $('participantes').querySelector(`.card-part[data-av="${CSS.escape(id)}"]`);
+  if (!card) return;
+  card.querySelector('.som-bolha')?.remove();
+  const b = elem('span', 'som-bolha', som.emoji);
+  card.appendChild(b);
+  setTimeout(() => b.remove(), 1900);
+}
+
+/* ---------- painel ---------- */
+function abrirSons(ancora) {
+  const pop = $('popSons');
+  if (!pop.hidden && pop.dataset.ancora === ancora.id) { pop.hidden = true; return; }
+  fecharFlutuantes();
+  pop.dataset.ancora = ancora.id;
+  renderSons();
+  posicionar(pop, ancora);
+  carregarSons();
+}
+$('btnSons').onclick = e => abrirSons(e.currentTarget);
+$('pvSons').onclick = e => abrirSons(e.currentTarget);
+
+function tileSom(s, podeApagar) {
+  const b = elem('button', 'som-tile');
+  b.type = 'button';
+  b.append(elem('span', 'som-em', s.emoji), elem('span', 'som-nm', s.nome));
+  b.title = s.nome + (s.user_id ? ` · enviado por ${perfis.get(s.user_id)?.apelido || 'alguém'}` : '') + '\nShift+clique: ouvir só pra você';
+  b.onclick = e => apertarSom(s, e.shiftKey);
+  if (podeApagar) {
+    const x = elem('span', 'som-x');
+    x.innerHTML = ic('x', 11);
+    x.title = 'Apagar som';
+    x.onclick = e => { e.stopPropagation(); apagarSom(s); };
+    b.appendChild(x);
+  }
+  return b;
+}
+
+function renderSons() {
+  const pop = $('popSons');
+  const ancora = pop.dataset.ancora;
+  pop.innerHTML = '';
+  const cab = elem('div', 'sons-cab');
+  cab.append(elem('b', '', 'Soundboard'));
+  const vol = elem('label', 'sons-vol');
+  vol.dataset.tip = 'Volume dos sons (só pra você)';
+  vol.innerHTML = ic(iconeVolume(volSons), 15);
+  const r = elem('input');
+  r.type = 'range'; r.min = 0; r.max = 100; r.step = 1; r.value = Math.round(volSons * 100);
+  pintarRange(r);
+  r.oninput = () => {
+    volSons = r.value / 100;
+    pintarRange(r);
+    vol.firstElementChild.outerHTML = ic(iconeVolume(volSons), 15);
+  };
+  r.onchange = () => guardado.salvar('volSons', volSons);
+  vol.appendChild(r);
+  cab.appendChild(vol);
+  const corpo = elem('div', 'sons-corpo');
+  pop.append(cab, corpo);
+
+  corpo.appendChild(elem('div', 'sons-sec', 'Do Orbyt'));
+  const g1 = elem('div', 'sons-grade');
+  SONS_PRONTOS.forEach(s => g1.appendChild(tileSom(s, false)));
+  corpo.appendChild(g1);
+
+  const sec = elem('div', 'sons-sec');
+  sec.append(elem('span', '', vozCom ? `Da ${vozCom.nome}` : 'Da comunidade'));
+  if (temV12) sec.append(elem('span', '', `${sonsCom.length}/${MAX_SONS}`));
+  corpo.appendChild(sec);
+  const g2 = elem('div', 'sons-grade');
+  sonsCom.forEach(s => g2.appendChild(tileSom(s, possoApagarSom(s))));
+  if (vozCom && sonsCom.length < MAX_SONS) {
+    const add = elem('button', 'som-tile add');
+    add.type = 'button';
+    add.innerHTML = ic('plus', 15);
+    add.append('Adicionar');
+    add.title = `Envie um áudio curto (até ${MAX_SEG_SOM} s e 1 MB)`;
+    add.onclick = () => (temV12 ? $('inputSom').click() : avisarV12());
+    g2.appendChild(add);
+  }
+  corpo.appendChild(g2);
+  corpo.appendChild(elem('p', 'sons-dica', vozId
+    ? 'Todo mundo na call ouve. Shift+clique pra ouvir só você.'
+    : 'Entre numa call pra tocar pra galera. Fora dela, só você ouve.'));
+  if (ancora && !pop.hidden) posicionar(pop, $(ancora));
+}
+
+/* ---------- adicionar e apagar ---------- */
+let somNovo = null; // { arquivo, buffer }
+$('inputSom').onchange = async () => {
+  const arquivo = $('inputSom').files[0];
+  $('inputSom').value = '';
+  if (!arquivo || !vozCom) return;
+  if (!arquivo.type.startsWith('audio/')) return toast('Escolha um arquivo de áudio (mp3, ogg, wav…).', 4000);
+  if (arquivo.size > MAX_BYTES_SOM) return toast('Esse áudio passa de 1 MB. Corte ou comprima antes.', 5000);
+  let buffer;
+  try { buffer = await garantirAudioCtx().decodeAudioData(await arquivo.arrayBuffer()); }
+  catch { return toast('Não deu pra ler esse áudio. Tente um mp3 ou ogg.', 5000); }
+  if (buffer.duration > MAX_SEG_SOM + 0.5) return toast(`Esse som tem ${Math.round(buffer.duration)} s. O máximo é ${MAX_SEG_SOM} s.`, 5000);
+  somNovo = { arquivo, buffer };
+  fecharFlutuantes();
+  $('somArquivo').textContent = `${arquivo.name} · ${buffer.duration.toFixed(1)} s`;
+  $('somNome').value = arquivo.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 32);
+  $('somEmoji').value = '🔊';
+  $('dlgSom').showModal();
+  $('somNome').select();
+};
+$('somOuvir').onclick = () => {
+  if (!somNovo) return;
+  const ctx = garantirAudioCtx();
+  ctx.resume?.();
+  const src = ctx.createBufferSource(), g = ctx.createGain();
+  src.buffer = somNovo.buffer;
+  g.gain.value = Math.max(0.2, volSons);
+  src.connect(g).connect(ctx.destination);
+  src.start();
+  src.stop(ctx.currentTime + MAX_SEG_SOM);
+};
+$('somCancelar').onclick = () => $('dlgSom').close();
+$('dlgSom').addEventListener('close', () => { somNovo = null; });
+const primeiroEmoji = v => {
+  const t = v.trim();
+  if (!t) return '🔊';
+  const seg = 'Segmenter' in Intl ? [...new Intl.Segmenter('pt-BR', { granularity: 'grapheme' }).segment(t)][0]?.segment : [...t][0];
+  return (seg || '🔊').slice(0, 16);
+};
+$('formSom').onsubmit = async e => {
+  e.preventDefault();
+  const novo = somNovo, com = vozCom;
+  const nome = $('somNome').value.trim().slice(0, 32);
+  if (!novo || !com || !nome) return;
+  const emoji = primeiroEmoji($('somEmoji').value);
+  const btn = $('somSalvar');
+  btn.disabled = true;
+  btn.textContent = 'Enviando…';
+  try {
+    const ext = (novo.arquivo.name.match(/\.(\w{2,5})$/)?.[1] || 'mp3').toLowerCase();
+    const caminho = `${com.id}/${crypto.randomUUID()}.${ext}`;
+    const { error: e1 } = await sb.storage.from('sons').upload(caminho, novo.arquivo, { contentType: novo.arquivo.type, cacheControl: '31536000', upsert: false });
+    if (e1) {
+      if (/bucket/i.test(e1.message)) { temV12 = false; return avisarV12(); }
+      return toast('Não deu pra enviar o som: ' + e1.message, 5000);
+    }
+    const url = sb.storage.from('sons').getPublicUrl(caminho).data.publicUrl;
+    const { data, error: e2 } = await sb.from('sons').insert({ sala_id: com.id, user_id: eu.id, nome, emoji, url })
+      .select('id, user_id, nome, emoji, url').single();
+    if (e2) {
+      sb.storage.from('sons').remove([caminho]);
+      if (/relation|schema cache/i.test(e2.message)) { temV12 = false; return avisarV12(); }
+      return toast(/row-level|policy/i.test(e2.message)
+        ? `A comunidade já tem ${MAX_SONS} sons. Apague algum pra adicionar outro.`
+        : 'Não deu pra salvar o som: ' + e2.message, 5000);
+    }
+    $('dlgSom').close();
+    buffersSom.set(url, Promise.resolve(novo.buffer));
+    if (vozCom?.id === com.id) sonsCom.push(data);
+    canalVoz?.send({ type: 'broadcast', event: 'sons', payload: {} });
+    toast(`${emoji} ${nome} adicionado ao soundboard.`, 3000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Adicionar';
+  }
+};
+
+async function apagarSom(s) {
+  if (!possoApagarSom(s)) return;
+  const ok = await confirmar('Apagar som?', `"${s.nome}" sai do soundboard da comunidade pra todo mundo.`, 'Apagar');
+  if (!ok) return;
+  const { data, error } = await sb.from('sons').delete().eq('id', s.id).select('id');
+  if (error || !data?.length) return toast('Não deu pra apagar: ' + (error?.message || 'sem permissão'), 5000);
+  if (somValido(s.url)) sb.storage.from('sons').remove([decodeURIComponent(s.url.slice(PREFIXO_SONS.length))]);
+  sonsCom = sonsCom.filter(x => x.id !== s.id);
+  buffersSom.delete(s.url);
+  canalVoz?.send({ type: 'broadcast', event: 'sons', payload: {} });
+  if (!$('popSons').hidden) renderSons();
 }
 
 /* =====================================================================

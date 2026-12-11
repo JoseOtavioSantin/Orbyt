@@ -171,6 +171,7 @@
         <div class="pv-status"><span class="pv-sinal" id="pvStatus" data-tip="Ping: medindo…"><i data-ic="signal" data-tam="15"></i> Voz conectada</span> <span class="pv-tempo" id="pvTempo" data-tip="Tempo na call">0:00</span></div>
         <button class="pv-canal" id="pvCanal" data-tip="Ir para o canal"></button>
       </div>
+      <button class="icone-btn" id="pvSons" data-tip="Soundboard" data-abre="popSons"><i data-ic="audioLines" data-tam="18"></i></button>
       <button class="icone-btn" id="pvTela" data-tip="Compartilhar tela"></button>
       <button class="icone-btn" id="pvSair" data-tip="Desconectar"><i data-ic="phoneOff" data-tam="18"></i></button>
     </div>
@@ -285,6 +286,7 @@
           <footer class="dock">
             <button class="dock-btn" id="btnMic" data-tip="Microfone (M)"></button>
             <button class="dock-btn" id="btnSurdo" data-tip="Ensurdecer"></button>
+            <button class="dock-btn" id="btnSons" data-tip="Soundboard" data-abre="popSons"><i data-ic="audioLines" data-tam="20"></i></button>
             <span class="dock-sep"></span>
             <label class="dock-sel" data-tip="Qualidade da transmissão">
               <i data-ic="gauge" data-tam="16"></i>
@@ -332,6 +334,8 @@
 <div id="popReacao" class="pop-reacao" hidden></div>
 <div id="popFixadas" class="pop-fixadas" hidden></div>
 <div id="popBusca" class="pop-fixadas pop-busca" hidden></div>
+<div id="popSons" class="pop-fixadas pop-sons" hidden></div>
+<input type="file" id="inputSom" accept="audio/*" hidden>
 
 <!-- Configurações (tela inteira) -->
 <div id="config" class="config" hidden role="dialog" aria-label="Configurações">
@@ -531,6 +535,23 @@
     <div class="dm-lista" id="dmLista"></div>
     <div class="modal-botoes"><button type="button" class="btn" id="dmFechar">Fechar</button></div>
   </div>
+</dialog>
+
+<dialog id="dlgSom" class="modal">
+  <form method="dialog" class="dlg-dm-corpo" id="formSom">
+    <h3>Adicionar som</h3>
+    <p class="sub" id="somArquivo"></p>
+    <div class="som-campos">
+      <label class="som-emoji-campo">Emoji<input id="somEmoji" maxlength="16" autocomplete="off" value="🔊"></label>
+      <label class="som-nome-campo">Nome<input id="somNome" maxlength="32" autocomplete="off" required placeholder="Ex.: risada do Zé"></label>
+    </div>
+    <div class="modal-botoes">
+      <button type="button" class="btn" id="somOuvir"><i data-ic="play" data-tam="14"></i> Ouvir</button>
+      <span class="espaco"></span>
+      <button type="button" class="btn" id="somCancelar">Cancelar</button>
+      <button type="submit" class="btn primario" id="somSalvar">Adicionar</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- Dica ao passar o mouse -->
