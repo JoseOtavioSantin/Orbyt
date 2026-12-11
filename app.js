@@ -2210,6 +2210,20 @@ $('pcTestarVoz').onclick = () => {
   iniciarTesteVoz();
 };
 
+/* ---------- botão "Baixar o Orbyt para Windows" ----------
+   Aponta pra página da última release; se der, troca pelo link direto do .exe (qualquer nome). */
+(async () => {
+  if (document.documentElement.classList.contains('desktop')) return;
+  try {
+    const r = await fetch('https://api.github.com/repos/JoseOtavioSantin/Orbyt/releases/latest');
+    if (!r.ok) return;
+    const exe = (await r.json()).assets?.find(x => /\.exe$/i.test(x.name));
+    if (exe?.browser_download_url?.startsWith('https://github.com/')) {
+      document.querySelectorAll('.baixar-app').forEach(el => (el.href = exe.browser_download_url));
+    }
+  } catch {}
+})();
+
 function renderEfeitos() {
   document.querySelectorAll('[data-efeito]').forEach(b => b.classList.toggle('sel', b.dataset.efeito === efeitoVoz));
 }
