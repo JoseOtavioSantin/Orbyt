@@ -8,6 +8,7 @@ const {
   Tray, Menu, globalShortcut, nativeImage, nativeTheme, screen,
 } = require('electron');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 
 // Apertar pra falar dentro do jogo: precisa saber quando a tecla é SOLTA mesmo com
@@ -202,6 +203,12 @@ function configurarSessao() {
   janela?.webContents.on('did-start-navigation', (_e, _url, _inPlace, principal) => { if (principal && uio) definirPtt(null); });
   configurarPttHook();
 
+  ipcMain.handle('orbyt:detectar-jogos', (e, ligar) => {
+    if (!janela || e.sender !== janela.webContents) return null;
+    detectarJogos(!!ligar);
+    return jogoAtual;
+  });
+
   ipcMain.on('orbyt:tela-parou', e => { if (janela && e.sender === janela.webContents) pararCursor(); });
 
   ipcMain.on('orbyt:tela-escolhida', (e, escolha) => {
@@ -294,6 +301,61 @@ function definirPtt(cfg) {
     else if (!ptt && pttHookLigado) { uio.uIOhook.stop(); pttHookLigado = false; }
   } catch (e) { console.warn('ptt hook', e); return false; }
   return !!ptt;
+}
+
+/* ---------- "Jogando X" ----------
+   A cada 20 s olha os programas com janela aberta e vê se algum é jogo (lista de
+   conhecidos + qualquer coisa dentro das pastas da Steam/Epic). Pro site vai só o nome do jogo. */
+const JOGOS = {
+  'valorant-win64-shipping.exe': 'VALORANT', 'cs2.exe': 'Counter-Strike 2', 'csgo.exe': 'CS:GO',
+  'league of legends.exe': 'League of Legends', 'fortniteclient-win64-shipping.exe': 'Fortnite',
+  'gta5.exe': 'GTA V', 'gta5_enhanced.exe': 'GTA V', 'rocketleague.exe': 'Rocket League',
+  'r5apex.exe': 'Apex Legends', 'r5apex_dx12.exe': 'Apex Legends', 'minecraft.windows.exe': 'Minecraft',
+  'robloxplayerbeta.exe': 'Roblox', 'dota2.exe': 'Dota 2', 'overwatch.exe': 'Overwatch 2', 'eldenring.exe': 'Elden Ring',
+  'rainbowsix.exe': 'Rainbow Six Siege', 'rainbowsix_vulkan.exe': 'Rainbow Six Siege', 'rainbowsix_be.exe': 'Rainbow Six Siege',
+  'tslgame.exe': 'PUBG', 'cod.exe': 'Call of Duty', 'cyberpunk2077.exe': 'Cyberpunk 2077', 'rdr2.exe': 'Red Dead Redemption 2',
+  'deadbydaylight-win64-shipping.exe': 'Dead by Daylight', 'thefinals.exe': 'THE FINALS', 'marvel-win64-shipping.exe': 'Marvel Rivals',
+  'among us.exe': 'Among Us', 'terraria.exe': 'Terraria', 'stardew valley.exe': 'Stardew Valley', 'palworld-win64-shipping.exe': 'Palworld',
+  'helldivers2.exe': 'Helldivers 2', 'warframe.x64.exe': 'Warframe', 'destiny2.exe': 'Destiny 2', 'lethal company.exe': 'Lethal Company',
+  'phasmophobia.exe': 'Phasmophobia', 'repo.exe': 'R.E.P.O.', 'peak.exe': 'PEAK', 'fc25.exe': 'EA SPORTS FC 25', 'fc26.exe': 'EA SPORTS FC 26',
+  'rust.exe': 'Rust', 'pathofexile_x64steam.exe': 'Path of Exile', 'pathofexile2.exe': 'Path of Exile 2', 'wow.exe': 'World of Warcraft',
+  'hollow knight silksong.exe': 'Hollow Knight: Silksong', 'battlefield6.exe': 'Battlefield 6', 'bf2042.exe': 'Battlefield 2042',
+  'arc raiders.exe': 'ARC Raiders', 'pioneergame.exe': 'ARC Raiders', 'deltaforceclient-win64-shipping.exe': 'Delta Force',
+};
+// pastas de loja que não são jogo
+const NAO_JOGO = /^(steamworks shared|steam controller configs|steamvr|wallpaper_engine|launcher|directxredist|epic online services)$/i;
+let jogoTimer = null, jogoAtual = null;
+
+function nomeDoJogo(caminho) {
+  const exe = path.win32.basename(caminho).toLowerCase();
+  if (JOGOS[exe]) return JOGOS[exe];
+  const m = /\\(?:steamapps\\common|Epic Games)\\([^\\]+)\\/i.exec(caminho);
+  if (m && !NAO_JOGO.test(m[1])) return m[1].replace(/[_]+/g, ' ').trim().slice(0, 60);
+  return null;
+}
+
+function procurarJogo() {
+  if (process.platform !== 'win32') return;
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path } | ForEach-Object { $_.Path }'],
+  { windowsHide: true, timeout: 15000, maxBuffer: 1 << 20 }, (erro, saida) => {
+    if (erro || !jogoTimer) return;
+    let nome = null;
+    for (const linha of String(saida).split(/\r?\n/)) { const n = linha.trim() && nomeDoJogo(linha.trim()); if (n) { nome = n; break; } }
+    if ((nome || null) === (jogoAtual?.nome || null)) return;
+    jogoAtual = nome ? { nome, desde: Date.now() } : null;
+    janela?.webContents.send('orbyt:jogo', jogoAtual);
+  });
+}
+function detectarJogos(ligar) {
+  clearInterval(jogoTimer);
+  jogoTimer = null;
+  if (!ligar) {
+    if (jogoAtual) { jogoAtual = null; janela?.webContents.send('orbyt:jogo', null); }
+    return;
+  }
+  jogoTimer = setInterval(procurarJogo, 20_000);
+  procurarJogo();
 }
 
 // Bolinha vermelha (16x16) pro ícone da barra de tarefas

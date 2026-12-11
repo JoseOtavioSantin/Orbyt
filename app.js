@@ -134,6 +134,10 @@ let modoPtt = guardado.ler('modoPtt', false);
 let teclaPtt = guardado.ler('teclaPtt', { code: 'KeyV', nome: 'V' });
 let pttApertado = false;
 let pttEmCall = false;
+// "Jogando X" (ver JOGANDO AGORA)
+let jogoAtual = null;
+let mostrarJogo = guardado.ler('mostrarJogo', true);
+const meuJogo = () => (mostrarJogo && jogoAtual ? jogoAtual : null);
 // o que realmente sai pro microfone da call agora
 const transmitindoVoz = () => !micMutado && !surdo && (!modoPtt || pttApertado);
 const pintarRange = r => r.style.setProperty('--p', r.value / r.max * 100 + '%');
@@ -426,7 +430,9 @@ function atualizarMeuPerfil() {
 
 function atualizarStatus() {
   if (!eu) return;
-  $('meuStatus').textContent = telaStream ? 'Transmitindo a tela' : vozId ? 'Em chamada de voz' : 'Online';
+  const j = meuJogo();
+  $('meuStatus').textContent = telaStream ? 'Transmitindo a tela' : j ? 'Jogando ' + j.nome : vozId ? 'Em chamada de voz' : 'Online';
+  $('meuStatus').title = $('meuStatus').textContent;
 }
 
 async function salvarApelido(novo) {
@@ -1163,7 +1169,7 @@ async function conferirCanalVoz() {
 // Na comunidade da chamada publico o estado da voz; nas outras apareço só online
 async function publicarPresenca() {
   if (!eu) return;
-  const base = { apelido: eu.apelido, cor: eu.cor, foto: eu.foto || null, micOn: meuMicLigado(), surdo };
+  const base = { apelido: eu.apelido, cor: eu.cor, foto: eu.foto || null, micOn: meuMicLigado(), surdo, jogo: meuJogo() };
   try {
     if (canalVoz) {
       await canalVoz.track({
@@ -2929,7 +2935,7 @@ function renderAudios() {
    ===================================================================== */
 function participantesVoz() {
   if (!vozId || !eu) return [];
-  const lista = [[eu.id, { apelido: eu.apelido, cor: eu.cor, tela: telaStream?.id, micOn: meuMicLigado(), surdo }, true]];
+  const lista = [[eu.id, { apelido: eu.apelido, cor: eu.cor, tela: telaStream?.id, micOn: meuMicLigado(), surdo, jogo: meuJogo() }, true]];
   membrosVoz.forEach((m, id) => m.voz === vozId && lista.push([id, m, false]));
   return lista;
 }
@@ -3001,6 +3007,14 @@ function iconesEstado(m, id) {
   if (id && mutados.has(id)) box.insertAdjacentHTML('beforeend', `<span class="mudo-local" title="Silenciado por você">${ic('volumeX', 14)}</span>`);
   if (m.tela) { const t = elem('span', 'tag-ao-vivo', 'AO VIVO'); t.title = 'Compartilhando a tela'; box.appendChild(t); }
   else if (m.assistindo) box.insertAdjacentHTML('beforeend', `<span class="assistindo" title="Assistindo a live">${ic('eye', 14)}</span>`);
+  const jogo = jogoValido(m.jogo);
+  if (jogo) {
+    const s = elem('span', 'jogando');
+    s.innerHTML = ic('gamepad', 14);
+    s.title = textoJogando(jogo);
+    s.dataset.jogoDesde = jogo.desde;
+    box.appendChild(s);
+  }
   if (m.surdo) box.insertAdjacentHTML('beforeend', `<span class="off" title="Ensurdecido">${ic('headphonesOff', 14)}</span>`);
   else if (!m.micOn) box.insertAdjacentHTML('beforeend', `<span class="off" title="Microfone desligado">${ic('micOff', 14)}</span>`);
   return box;
@@ -3014,6 +3028,14 @@ function renderParticipantes() {
     const card = elem('div', 'card-part' + (souEu ? '' : ' clicavel'));
     card.dataset.av = id;
     card.append(criarAvatar(id, m.apelido, m.cor), elem('span', 'nome', souEu ? `${m.apelido} (você)` : m.apelido), iconesEstado(m, souEu ? null : id));
+    const jogo = jogoValido(m.jogo);
+    if (jogo) {
+      const j = elem('span', 'card-jogo');
+      j.innerHTML = ic('gamepad', 13);
+      j.append(elem('span', '', jogo.nome));
+      j.title = textoJogando(jogo);
+      card.appendChild(j);
+    }
     if (!souEu) {
       card.dataset.abre = 'popVol';
       card.title = 'Ajustar volume';
@@ -3379,7 +3401,7 @@ function renderCanais() {
 
     if (voz) {
       const pessoas = [];
-      if (vozId === c.id && eu) pessoas.push([eu.id, { apelido: eu.apelido, cor: eu.cor, tela: telaStream?.id, micOn: meuMicLigado(), surdo, assistindo: assistindoAgora() }, true]);
+      if (vozId === c.id && eu) pessoas.push([eu.id, { apelido: eu.apelido, cor: eu.cor, tela: telaStream?.id, micOn: meuMicLigado(), surdo, assistindo: assistindoAgora(), jogo: meuJogo() }, true]);
       membros.forEach((m, id) => m.voz === c.id && pessoas.push([id, m, false]));
       // tempo da call nesse canal (pra quem olha de fora também)
       const ini = vozId === c.id ? callDesde : inicioDaCall(membros, c.id);
@@ -3562,6 +3584,40 @@ $('pcNotificar').onchange = async () => {
   guardado.salvar('avisos', avisoCfg);
   renderAvisosCfg();
 };
+/* ---------- JOGANDO AGORA ----------
+   O app desktop vê o jogo aberto e avisa; vai na presença ("jogo") pra galera ver. */
+function jogoValido(j) {
+  if (!j || typeof j.nome !== 'string' || !j.nome.trim()) return null;
+  const desde = Number(j.desde);
+  return { nome: j.nome.trim().slice(0, 60), desde: Number.isFinite(desde) && desde <= Date.now() + 60e3 ? desde : Date.now() };
+}
+function textoJogando(j) {
+  const min = Math.max(0, Math.round((Date.now() - j.desde) / 60e3));
+  const tempo = min < 1 ? 'agora' : min < 60 ? `há ${min} min` : `há ${Math.floor(min / 60)} h${min % 60 ? ' ' + (min % 60) + ' min' : ''}`;
+  return `Jogando ${j.nome} · ${tempo}`;
+}
+function jogoMudou(j) {
+  jogoAtual = j;
+  atualizarStatus();
+  renderTudo();
+  publicarPresenca();
+}
+if (desktop?.detectarJogos) {
+  desktop.aoJogo(jogoMudou);
+  desktop.detectarJogos(mostrarJogo).then(j => j && jogoMudou(j)).catch(() => {});
+}
+$('pcMostrarJogo').checked = mostrarJogo;
+$('pcMostrarJogo').disabled = !desktop?.detectarJogos;
+$('pcMostrarJogo').onchange = () => {
+  mostrarJogo = $('pcMostrarJogo').checked;
+  guardado.salvar('mostrarJogo', mostrarJogo);
+  desktop?.detectarJogos?.(mostrarJogo);
+  if (!mostrarJogo) jogoAtual = null;
+  atualizarStatus();
+  renderTudo();
+  publicarPresenca();
+};
+
 $('pcSomMsg').onchange = () => {
   avisoCfg.som = $('pcSomMsg').checked;
   guardado.salvar('avisos', avisoCfg);

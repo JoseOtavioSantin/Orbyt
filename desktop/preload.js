@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('orbytDesktop', {
   // Posição do mouse na tela transmitida ([x, y] de 0 a 1, ou null fora dela)
   aoCursor: fn => ipcRenderer.on('orbyt:cursor', (_e, pos) => fn(Array.isArray(pos) ? [Number(pos[0]), Number(pos[1])] : null)),
   telaParou: () => ipcRenderer.send('orbyt:tela-parou'),
+  // "Jogando X" (1.3+): liga/desliga a detecção e avisa quando o jogo muda ({ nome, desde } ou null)
+  detectarJogos: ligar => ipcRenderer.invoke('orbyt:detectar-jogos', !!ligar),
+  aoJogo: fn => ipcRenderer.on('orbyt:jogo', (_e, j) => fn(j && typeof j.nome === 'string' ? { nome: j.nome.slice(0, 60), desde: Number(j.desde) || Date.now() } : null)),
   // Apertar pra falar funcionando dentro do jogo (1.3+): liga/desliga e avisa aperto/soltura
   ptt: cfg => ipcRenderer.invoke('orbyt:ptt', cfg ? { code: String(cfg.code) } : null),
   aoPtt: fn => ipcRenderer.on('orbyt:ptt-tecla', (_e, apertado) => fn(!!apertado)),
