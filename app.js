@@ -200,18 +200,19 @@ function abrirMenu(ancora, itens, opcoes) {
   posicionar(m, ancora, opcoes);
 }
 
-function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) $(id).hidden = true; try { pararTesteVoz(); } catch {} }
+function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) $(id).hidden = true; }
 document.addEventListener('mousedown', e => {
   if (e.target.closest('.modal')) return; // confirmação aberta por cima de um card
   for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) {
     const el = $(id);
-    if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) {
-      el.hidden = true;
-      if (id === 'perfilCard') pararTesteVoz(); // fechou o card: para de tocar a própria voz
-    }
+    if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) el.hidden = true;
   }
 });
-document.addEventListener('keydown', e => e.key === 'Escape' && fecharFlutuantes());
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (!$('config').hidden) { if (e.target.id !== 'pcApelido') fecharConfig(); return; }
+  fecharFlutuantes();
+});
 addEventListener('resize', fecharFlutuantes);
 
 /* ---------- janela de texto / confirmação (substitui prompt e confirm) ---------- */
@@ -403,7 +404,7 @@ function atualizarMeuPerfil() {
   av.id = 'meuAvatar';
   $('meuAvatar').replaceWith(av);
   atualizarAvatares(eu.id);
-  if (!$('perfilCard').hidden) renderPerfilCard();
+  if (!$('perfilCard').hidden || !$('config').hidden) renderPerfilCard();
   atualizarStatus();
 }
 
@@ -446,21 +447,70 @@ function abrirPerfil() {
   const card = $('perfilCard');
   if (!card.hidden) { card.hidden = true; return; }
   fecharFlutuantes();
-  $('pcApelido').value = eu.apelido;
   renderPerfilCard();
   posicionar(card, document.querySelector('.usuario-barra'));
 }
 
-function renderPerfilCard() {
-  if (!eu) return;
-  renderDispositivos();
-  $('pcBanner').style.background = `linear-gradient(135deg, ${eu.cor}, ${eu.cor}66)`;
+// avatar grande com o id dado (o card pequeno e a prévia das configurações usam)
+function trocarAvatar(idAlvo) {
   const av = criarAvatar(eu.id, eu.apelido, eu.cor);
   delete av.dataset.av;
-  av.id = 'pcAvatar';
-  $('pcAvatar').replaceWith(av);
+  av.id = idAlvo;
+  $(idAlvo).replaceWith(av);
+}
+
+function renderPerfilCard() {
+  if (!eu) return;
+  $('pcBanner').style.background = `linear-gradient(135deg, ${eu.cor}, ${eu.cor}66)`;
+  trocarAvatar('pcAvatar');
   $('pcNome').textContent = eu.apelido;
   $('pcStatus').textContent = $('meuStatus').textContent;
+  if (!$('config').hidden) renderConfigPerfil();
+}
+
+/* ---------- tela de configurações ---------- */
+let secaoConfig = 'perfil';
+function abrirConfig(secao = secaoConfig) {
+  if (!eu) return;
+  fecharFlutuantes();
+  $('config').hidden = false;
+  $('pcApelido').value = eu.apelido;
+  mostrarSecaoConfig(secao);
+}
+function fecharConfig() {
+  if ($('config').hidden) return;
+  $('config').hidden = true;
+  pararTesteVoz(); // saiu das configurações: para de tocar a própria voz
+}
+function mostrarSecaoConfig(secao) {
+  secaoConfig = secao;
+  document.querySelectorAll('.cfg-item[data-cfg]').forEach(b => b.classList.toggle('sel', b.dataset.cfg === secao));
+  document.querySelectorAll('.cfg-sec').forEach(sec => (sec.hidden = sec.dataset.sec !== secao));
+  $('config').querySelector('.cfg-conteudo').scrollTop = 0;
+  if (secao === 'perfil') renderConfigPerfil();
+  if (secao === 'voz') renderDispositivos();
+  if (secao === 'avisos') renderAvisosCfg();
+  if (secao === 'sobre') renderSobre();
+}
+document.querySelectorAll('.cfg-item[data-cfg]').forEach(b => (b.onclick = () => mostrarSecaoConfig(b.dataset.cfg)));
+$('cfgFechar').onclick = fecharConfig;
+$('cfgSair').onclick = () => { fecharConfig(); sairDaConta(); };
+$('pcEditar').onclick = () => abrirConfig('perfil');
+$('pcConfig').onclick = () => abrirConfig(secaoConfig === 'perfil' ? 'voz' : secaoConfig);
+
+function renderSobre() {
+  let txt = 'Versão web (no navegador)';
+  // o Electron põe "Orbyt/1.1.0" no user agent
+  const v = /(?:Orbyt|orbyt-desktop)\/(\d+\.\d+\.\d+)/i.exec(navigator.userAgent)?.[1];
+  if (desktop) txt = 'App para Windows' + (v ? ' · versão ' + v : '');
+  $('cfgVersao').textContent = txt;
+}
+
+function renderConfigPerfil() {
+  if (!eu) return;
+  $('cfgBanner').style.background = `linear-gradient(135deg, ${eu.cor}, ${eu.cor}66)`;
+  trocarAvatar('cfgAvatar');
+  $('cfgNome').textContent = eu.apelido;
   $('pcSalvar').hidden = $('pcApelido').value.trim() === eu.apelido || !$('pcApelido').value.trim();
 
   const cores = $('pcCores');
@@ -486,14 +536,14 @@ $('pcApelido').onkeydown = e => {
   if (e.key === 'Escape') { $('pcApelido').value = eu.apelido; $('pcApelido').oninput(); }
 };
 $('pcSalvar').onclick = () => salvarApelido($('pcApelido').value);
-$('pcAvatarBtn').onclick = $('pcFoto').onclick = () => escolherFoto();
+$('pcAvatarBtn').onclick = $('cfgAvatarBtn').onclick = $('pcFoto').onclick = () => escolherFoto();
 $('pcRemoverFoto').onclick = () => removerFoto();
 $('pcSair').onclick = () => { fecharFlutuantes(); sairDaConta(); };
 
-for (const el of [$('btnConfig'), document.querySelector('.usuario-info')]) {
-  el.dataset.abre = 'perfilCard';
-  el.onclick = abrirPerfil;
-}
+document.querySelector('.usuario-info').dataset.abre = 'perfilCard';
+document.querySelector('.usuario-info').onclick = abrirPerfil;
+$('btnConfig').onclick = () => abrirConfig();
+$('btnConfig').dataset.tip = 'Configurações';
 
 /* ---------- foto de perfil ---------- */
 let temFotos = true;
@@ -2061,7 +2111,7 @@ $('pcSaidaDisp').onchange = () => {
   aplicarSaida();
   setTimeout(() => bip('entrar'), 150); // um "plim" pra conferir de onde sai o som
 };
-navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!$('perfilCard').hidden) renderDispositivos(); });
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!$('config').hidden) renderDispositivos(); });
 
 /* ---------- supressão de ruído ----------
    "ia": RNNoise (rede neural, roda no próprio PC) — tira latido, teclado, ventilador, barulho de rua
@@ -2906,6 +2956,7 @@ async function infoDoCanal(canalId, salaId) {
 }
 
 async function irParaMensagem(salaId, canalId) {
+  fecharConfig();
   desktop?.mostrar?.();
   window.focus();
   const s = comunidades.find(c => c.id === salaId);

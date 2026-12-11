@@ -687,6 +687,91 @@ html.desktop .baixar-app { display: none; } /* já está no app */
 .pc-efeitos button:hover { background: #22262e; }
 .pc-efeitos button.sel { border-color: #8e6bff; background: #8e6bff22; color: var(--txt); }
 .perfil-card { max-height: calc(100vh - 16px); overflow-y: auto; }
+/* ---------- tela de configurações ---------- */
+.config {
+  position: fixed; inset: 0; z-index: 50; display: flex; background: var(--principal);
+  animation: cfgEntra .16s ease-out;
+}
+@keyframes cfgEntra { from { opacity: 0; transform: scale(1.02); } to { opacity: 1; transform: none; } }
+html.barra-propria .config { top: 32px; }
+html.barra-propria .cfg-fechar { top: 88px; }
+.cfg-nav { flex: 1 0 220px; display: flex; justify-content: flex-end; background: var(--painel); overflow-y: auto; }
+.cfg-nav-in { width: 220px; padding: 56px 10px 24px 20px; display: flex; flex-direction: column; gap: 2px; }
+.cfg-grupo { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--sub); padding: 14px 10px 6px; }
+.cfg-grupo:first-child { padding-top: 0; }
+.cfg-item {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; border: 0; background: none;
+  color: var(--txt2); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; text-align: left;
+}
+.cfg-item:hover { background: #ffffff0d; color: var(--txt); }
+.cfg-item.sel { background: #ffffff17; color: var(--txt); }
+.cfg-item.perigo { color: var(--verm); }
+.cfg-item.perigo:hover { background: var(--verm-suave); }
+.cfg-sep { height: 1px; background: var(--linha2); margin: 8px 10px; }
+.cfg-conteudo { flex: 1 1 800px; position: relative; overflow-y: auto; }
+.cfg-in { max-width: 740px; padding: 56px 40px 60px; }
+.cfg-sec h2 { margin: 0 0 20px; font-size: 20px; letter-spacing: -.01em; }
+.cfg-bloco { padding: 18px 0; border-top: 1px solid var(--linha); display: grid; gap: 10px; }
+.cfg-sec h2 + .cfg-bloco { border-top: 0; padding-top: 0; }
+.cfg-bloco h3 { margin: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--sub); }
+.cfg-h3-linha { display: flex; align-items: center; justify-content: space-between; }
+.cfg-h3-linha .btn { text-transform: none; letter-spacing: 0; font-size: 13px; padding: 6px 14px; }
+.cfg-h3-linha .btn.ativo { background: var(--verm); border-color: var(--verm); color: #fff; }
+.cfg-dica { margin: -4px 0 0; font-size: 13px; color: var(--sub); }
+.cfg-sec .pc-ruido button, .cfg-sec .pc-efeitos button { padding: 12px 8px; }
+.cfg-sec .pc-ruido b { font-size: 14px; }
+.cfg-sec .pc-ruido small { font-size: 12px; }
+.cfg-sec .pc-efeitos button { font-size: 13px; }
+.cfg-sec .pc-efeitos button span { font-size: 24px; }
+.cfg-sec .pc-disp { grid-template-columns: 1fr 1fr; gap: 14px; }
+.cfg-sec .pc-disp select { padding: 9px 10px; font-size: 14px; }
+.cfg-sec .pc-avisos { gap: 14px; }
+.cfg-sec .st-audio { font-size: 14px; }
+/* perfil: prévia à esquerda, campos à direita */
+.cfg-perfil { display: grid; grid-template-columns: 280px 1fr; gap: 28px; align-items: start; }
+.cfg-previa { border-radius: 12px; overflow: hidden; background: #0c0d11; border: 1px solid var(--linha2); }
+.cfg-previa-banner { height: 90px; }
+.cfg-previa-corpo { padding: 0 16px 18px; }
+.cfg-avatar { margin-top: -48px; }
+.cfg-previa .pc-nome { margin-top: 6px; }
+.cfg-previa .pc-status { margin-top: 2px; }
+.cfg-campos { display: flex; flex-direction: column; gap: 8px; }
+.cfg-campos .pc-rotulo { margin-top: 10px; }
+.cfg-campos .pc-rotulo:first-child { margin-top: 0; }
+.cfg-campos .pc-cor { width: 30px; height: 30px; }
+.cfg-campos .pc-botoes .btn { flex: 0 0 auto; padding: 8px 16px; }
+/* atalhos */
+.cfg-atalhos { display: grid; }
+.cfg-atalhos > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--linha); font-size: 14px; color: var(--txt2); }
+.cfg-atalhos > div:last-child { border-bottom: 0; }
+.cfg-atalhos > div > span:last-child { display: flex; align-items: center; gap: 4px; color: var(--sub); font-size: 13px; white-space: nowrap; }
+kbd {
+  display: inline-block; min-width: 22px; padding: 3px 7px; border-radius: 5px; background: var(--elev); border: 1px solid var(--linha2);
+  border-bottom-width: 2px; color: var(--txt); font: 600 12px/1.2 inherit; text-align: center; white-space: nowrap;
+}
+/* sobre */
+.cfg-sobre { grid-template-columns: auto 1fr; align-items: center; gap: 16px; }
+.cfg-sobre div { display: flex; flex-direction: column; gap: 2px; }
+.cfg-sobre b { font-size: 18px; }
+.cfg-sobre span { font-size: 13px; color: var(--sub); }
+.cfg-sec .baixar-app { margin-top: 6px; }
+/* fechar */
+.cfg-fechar {
+  position: fixed; top: 56px; right: 40px; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: none; border: 0; color: var(--sub); cursor: pointer; font: inherit;
+}
+.cfg-fechar span { width: 36px; height: 36px; border-radius: 50%; border: 2px solid currentColor; display: grid; place-items: center; transition: background .12s; }
+.cfg-fechar small { font-size: 11px; font-weight: 700; }
+.cfg-fechar:hover { color: var(--txt); }
+.cfg-fechar:hover span { background: #ffffff10; }
+@media (max-width: 1000px) {
+  .cfg-nav { flex: 0 0 200px; }
+  .cfg-nav-in { width: 200px; padding-left: 10px; }
+  .cfg-perfil { grid-template-columns: 1fr; }
+  .cfg-sec .pc-disp { grid-template-columns: 1fr; }
+  .cfg-in { padding: 56px 24px 60px; }
+  .cfg-fechar { right: 16px; }
+}
 .pc-disp { display: grid; gap: 8px; }
 .pc-disp label { display: grid; gap: 4px; }
 .pc-disp label > span { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--txt2); }

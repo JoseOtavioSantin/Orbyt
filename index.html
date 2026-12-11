@@ -296,52 +296,135 @@
     <div class="pc-nome" id="pcNome"></div>
     <div class="pc-status" id="pcStatus"></div>
     <div class="pc-sep"></div>
+    <button class="menu-item" id="pcEditar"><span>Editar perfil</span><i data-ic="pencil" data-tam="16"></i></button>
+    <button class="menu-item" id="pcConfig"><span>Configurações</span><i data-ic="settings" data-tam="16"></i></button>
+    <div class="pc-sep"></div>
+    <button class="menu-item perigo" id="pcSair"><span>Sair da conta</span><i data-ic="logout" data-tam="16"></i></button>
+  </div>
+</div>
 
-    <label class="pc-rotulo" for="pcApelido">Apelido</label>
+<!-- Configurações (tela inteira) -->
+<div id="config" class="config" hidden role="dialog" aria-label="Configurações">
+  <nav class="cfg-nav">
+    <div class="cfg-nav-in">
+      <div class="cfg-grupo">Usuário</div>
+      <button class="cfg-item" data-cfg="perfil"><i data-ic="user" data-tam="16"></i>Meu perfil</button>
+      <div class="cfg-grupo">App</div>
+      <button class="cfg-item" data-cfg="voz"><i data-ic="mic" data-tam="16"></i>Voz e áudio</button>
+      <button class="cfg-item" data-cfg="avisos"><i data-ic="bell" data-tam="16"></i>Notificações</button>
+      <button class="cfg-item" data-cfg="atalhos"><i data-ic="keyboard" data-tam="16"></i>Atalhos</button>
+      <button class="cfg-item" data-cfg="sobre"><i data-ic="info" data-tam="16"></i>Sobre o Orbyt</button>
+      <div class="cfg-sep"></div>
+      <button class="cfg-item perigo" id="cfgSair"><i data-ic="logout" data-tam="16"></i>Sair da conta</button>
+    </div>
+  </nav>
+  <main class="cfg-conteudo">
+    <div class="cfg-in">
+
+      <section class="cfg-sec" data-sec="perfil">
+        <h2>Meu perfil</h2>
+        <div class="cfg-perfil">
+          <div class="cfg-previa">
+            <div class="cfg-previa-banner" id="cfgBanner"></div>
+            <div class="cfg-previa-corpo">
+              <button class="pc-avatar cfg-avatar" id="cfgAvatarBtn" title="Alterar foto de perfil">
+                <span id="cfgAvatar"></span>
+                <span class="pc-avatar-over"><i data-ic="camera" data-tam="22"></i></span>
+              </button>
+              <div class="pc-nome" id="cfgNome"></div>
+              <div class="pc-status">É assim que seus amigos te veem</div>
+            </div>
+          </div>
+          <div class="cfg-campos">
+            <label class="pc-rotulo" for="pcApelido">Apelido</label>
     <div class="pc-linha">
       <input id="pcApelido" maxlength="24" autocomplete="off" placeholder="Como os amigos te veem">
       <button class="btn primario pc-salvar" id="pcSalvar" hidden>Salvar</button>
     </div>
-
-    <div class="pc-rotulo">Cor do perfil</div>
+            <div class="pc-rotulo">Cor do perfil</div>
     <div class="pc-cores" id="pcCores"></div>
-
-    <div class="pc-rotulo">Foto de perfil</div>
+            <div class="pc-rotulo">Foto de perfil</div>
     <div class="pc-botoes">
       <button class="btn" id="pcFoto">Enviar foto</button>
       <button class="btn" id="pcRemoverFoto">Remover</button>
     </div>
+          </div>
+        </div>
+      </section>
 
-    <div class="pc-rotulo">Dispositivos de áudio</div>
-    <div class="pc-disp">
+      <section class="cfg-sec" data-sec="voz" hidden>
+        <h2>Voz e áudio</h2>
+        <div class="cfg-bloco">
+          <h3>Dispositivos</h3>
+          <div class="pc-disp">
       <label><span><i data-ic="mic" data-tam="14"></i> Microfone</span><select id="pcMicDisp"></select></label>
       <label id="pcSaidaLinha"><span><i data-ic="headphones" data-tam="14"></i> Saída de som</span><select id="pcSaidaDisp"></select></label>
     </div>
-
-    <div class="pc-rotulo">Mensagens novas</div>
-    <div class="pc-avisos">
-      <label class="st-audio"><input type="checkbox" id="pcNotificar"><span>Notificação do Windows</span></label>
-      <label class="st-audio"><input type="checkbox" id="pcSomMsg"><span>Som de aviso</span></label>
-    </div>
-
-    <div class="pc-rotulo">Supressão de ruído</div>
-    <div class="pc-ruido" id="pcRuido">
+        </div>
+        <div class="cfg-bloco">
+          <h3>Supressão de ruído</h3>
+          <p class="cfg-dica">Tira barulho de fundo do seu microfone antes de ir pra call.</p>
+          <div class="pc-ruido" id="pcRuido">
       <button data-ruido="ia"><b>IA</b><small>Tira latido, teclado, ventilador</small></button>
       <button data-ruido="navegador"><b>Padrão</b><small>Do navegador</small></button>
       <button data-ruido="off"><b>Desligada</b><small>Som cru do mic</small></button>
     </div>
-
-    <div class="pc-rotulo pc-rotulo-linha">Efeito de voz <button class="link" id="pcTestarVoz">Testar</button></div>
-    <div class="pc-efeitos" id="pcEfeitos">
+        </div>
+        <div class="cfg-bloco">
+          <h3 class="cfg-h3-linha">Efeito de voz <button class="btn" id="pcTestarVoz">Testar</button></h3>
+          <p class="cfg-dica">Todo mundo da call ouve sua voz com o efeito. No "Testar", use fone de ouvido.</p>
+          <div class="pc-efeitos" id="pcEfeitos">
       <button data-efeito="normal"><span>🎙️</span>Normal</button>
       <button data-efeito="esquilo"><span>🐿️</span>Esquilo</button>
       <button data-efeito="monstro"><span>👹</span>Monstro</button>
       <button data-efeito="radio"><span>📻</span>Rádio</button>
     </div>
+        </div>
+      </section>
 
-    <div class="pc-sep"></div>
-    <button class="menu-item perigo" id="pcSair"><span>Sair da conta</span><i data-ic="logout" data-tam="16"></i></button>
-  </div>
+      <section class="cfg-sec" data-sec="avisos" hidden>
+        <h2>Notificações</h2>
+        <div class="cfg-bloco">
+          <h3>Mensagens novas</h3>
+          <p class="cfg-dica">Canal com mensagem nova sempre fica em negrito, com contador na comunidade.</p>
+          <div class="pc-avisos">
+      <label class="st-audio"><input type="checkbox" id="pcNotificar"><span>Notificação do Windows</span></label>
+      <label class="st-audio"><input type="checkbox" id="pcSomMsg"><span>Som de aviso</span></label>
+    </div>
+        </div>
+      </section>
+
+      <section class="cfg-sec" data-sec="atalhos" hidden>
+        <h2>Atalhos</h2>
+        <div class="cfg-bloco">
+          <div class="cfg-atalhos">
+            <div><span>Ligar/desligar microfone</span><kbd>M</kbd></div>
+            <div><span>Ligar/desligar microfone (até dentro do jogo, no app)</span><span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>M</kbd></span></div>
+            <div><span>Ensurdecer (até dentro do jogo, no app)</span><span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>D</kbd></span></div>
+            <div><span>Música na call pelo chat</span><kbd>/m nome da música</kbd></div>
+            <div><span>Colar imagem no chat</span><span><kbd>Ctrl</kbd><kbd>V</kbd></span></div>
+            <div><span>Apagar mensagem sem perguntar</span><span><kbd>Shift</kbd> + clique na lixeira</span></div>
+            <div><span>Recarregar o Orbyt</span><kbd>F5</kbd></div>
+            <div><span>Fechar esta tela</span><kbd>Esc</kbd></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="cfg-sec" data-sec="sobre" hidden>
+        <h2>Sobre o Orbyt</h2>
+        <div class="cfg-bloco cfg-sobre">
+          <img src="assets/logo.svg" alt="" width="56" height="56">
+          <div>
+            <b>Orbyt</b>
+            <span id="cfgVersao">Versão web</span>
+          </div>
+        </div>
+        <a class="baixar-app" href="https://github.com/JoseOtavioSantin/Orbyt/releases/latest" rel="noopener"><i data-ic="download" data-tam="18"></i><span><b>Baixar o Orbyt para Windows</b><small>App com atalhos globais, bandeja e atualização automática</small></span></a>
+      </section>
+
+    </div>
+    <button class="cfg-fechar" id="cfgFechar" aria-label="Fechar"><span><i data-ic="x" data-tam="18"></i></span><small>ESC</small></button>
+  </main>
 </div>
 
 <!-- Editar comunidade (foto e nome) -->
