@@ -312,6 +312,12 @@
       <button class="btn" id="pcRemoverFoto">Remover</button>
     </div>
 
+    <div class="pc-rotulo">Mensagens novas</div>
+    <div class="pc-avisos">
+      <label class="st-audio"><input type="checkbox" id="pcNotificar"><span>Notificação do Windows</span></label>
+      <label class="st-audio"><input type="checkbox" id="pcSomMsg"><span>Som de aviso</span></label>
+    </div>
+
     <div class="pc-rotulo">Supressão de ruído</div>
     <div class="pc-ruido" id="pcRuido">
       <button data-ruido="ia"><b>IA</b><small>Tira latido, teclado, ventilador</small></button>
@@ -418,7 +424,13 @@
   </div>
 </dialog>
 
-<div id="toast" class="toast"></div>
+<div class="aviso-atualizacao" id="avisoAtualizacao" hidden>
+    <span class="aa-ic"><i data-ic="download" data-tam="18"></i></span>
+    <span class="aa-txt"><b id="aaTitulo">Nova versão do Orbyt pronta</b><small id="aaSub">Reinicie pra atualizar. Leva uns segundos.</small></span>
+    <button class="btn primario" id="aaInstalar">Reiniciar e atualizar</button>
+    <button class="aa-fechar" id="aaFechar" aria-label="Depois"><i data-ic="x" data-tam="16"></i></button>
+  </div>
+  <div id="toast" class="toast"></div>
 <div id="audios" hidden></div>
 <input type="file" id="inputFoto" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
 

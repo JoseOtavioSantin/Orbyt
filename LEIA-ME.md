@@ -94,3 +94,15 @@ adicione no `ICE_SERVERS` do `config.js` (há um exemplo comentado lá).
 | `assets/logo.svg` | Logo do Orbyt |
 | `vendor/ruido/` | Supressão de ruído por IA (RNNoise em WebAssembly, licença MIT) |
 | `desktop/` | App para Windows (Electron) |
+
+## Mensagens não lidas e notificações
+Canal com mensagem nova fica em **negrito** e a comunidade ganha um **contador vermelho** na barra lateral.
+Com o Orbyt em segundo plano chega **notificação do Windows** (e o ícone pisca na barra de tarefas no app).
+Dá pra desligar a notificação e o som no card de perfil. O que já foi lido fica guardado em cada PC.
+
+## Lançar uma versão nova do app desktop (atualização automática, 1.1+)
+1. Suba a versão em `desktop/package.json` e rode `npm run dist` dentro de `desktop/`.
+2. No GitHub (repositório Orbyt): **Releases → Draft a new release**, tag `vX.Y.Z`.
+3. Anexe os **três** arquivos de `desktop/dist`: `Orbyt-Setup.exe`, `Orbyt-Setup.exe.blockmap` e `latest.yml`.
+4. Publique como release normal (não pre-release).
+Quem já tem o 1.1+ recebe sozinho: o app baixa em segundo plano e mostra "Reiniciar e atualizar".

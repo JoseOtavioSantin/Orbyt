@@ -51,6 +51,14 @@ const perfis = new Map();
 const analisadores = new Map();
 let audioCtx = null;
 
+// mensagens não lidas (ver "MENSAGENS NÃO LIDAS E NOTIFICAÇÕES")
+const lidas = guardado.ler('lidas', {});           // canalId -> ms da última mensagem lida
+let lidasDesde = guardado.ler('lidasDesde', 0);    // antes disso, tudo conta como lido
+const naoLidas = new Map();                        // canalId -> { sala, n }
+const avisoCfg = { notificar: true, som: true, ...guardado.ler('avisos', {}) };
+let canalAvisos = null;
+const infoCanais = new Map();                      // canalId -> { nome, tipo } (de outras comunidades)
+
 /* =====================================================================
    UTILITÁRIOS
    ===================================================================== */
@@ -133,12 +141,12 @@ function bip(tipo) {
   try {
     if (!audioCtx) audioCtx = new AudioContext();
     const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    const [f1, f2] = tipo === 'entrar' ? [520, 780] : [620, 410];
+    const [f1, f2] = tipo === 'entrar' ? [520, 780] : tipo === 'msg' ? [880, 1175] : [620, 410];
     o.type = 'sine';
     o.frequency.setValueAtTime(f1, t);
     o.frequency.setValueAtTime(f2, t + 0.09);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.1 * volumeGeral), t + 0.02);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, (tipo === 'msg' ? 0.06 : 0.1) * volumeGeral), t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     o.connect(g).connect(audioCtx.destination);
     o.start(t); o.stop(t + 0.25);
@@ -352,6 +360,7 @@ async function aoMudarSessao(session) {
   if (!session) {
     sairDaVoz({ publicar: false, navegar: false });
     await sairDaComunidade();
+    pararAvisos();
     eu = null;
     $('app').hidden = true;
     $('telaLogin').hidden = false;
@@ -376,6 +385,7 @@ async function aoMudarSessao(session) {
   $('telaLogin').hidden = true;
   $('app').hidden = false;
   await carregarComunidades();
+  iniciarAvisos();
 
   const codigoUrl = new URLSearchParams(location.search).get('sala');
   const ultima = comunidades.find(c => c.id === guardado.ler('ultimaCom'));
@@ -560,6 +570,7 @@ async function carregarComunidades() {
 }
 
 function renderRail() {
+  limparNaoLidas(id => !comunidades.some(c => c.id === naoLidas.get(id).sala));
   const rail = $('railComs');
   rail.innerHTML = '';
   for (const s of comunidades) {
@@ -576,6 +587,13 @@ function renderRail() {
       b.appendChild(elem('span', 'rail-voz'));
       b.dataset.tip = s.nome + ' · você está numa chamada aqui';
       b.querySelector('.rail-voz').innerHTML = ic('volume2', 11);
+    }
+    const qtd = naoLidasDaCom(s.id);
+    if (qtd) {
+      b.classList.add('nao-lida');
+      const q = elem('span', 'rail-qtd' + (vozCom?.id === s.id ? ' com-voz' : ''), qtd > 99 ? '99+' : String(qtd));
+      b.appendChild(q);
+      b.dataset.tip += ` · ${qtd} ${qtd === 1 ? 'mensagem nova' : 'mensagens novas'}`;
     }
     b.onclick = () => { if (comunidade?.id !== s.id) abrirComunidade(s); fecharMenuMobile(); };
     rail.appendChild(b);
@@ -840,7 +858,10 @@ async function carregarCanais() {
     toast(error.message.includes('canais')
       ? 'Falta atualizar o banco: rode o arquivo atualizacao-v3.sql no Supabase.'
       : 'Erro ao carregar canais: ' + error.message, 8000);
-  } else canais = data;
+  } else {
+    canais = data;
+    limparNaoLidas(id => naoLidas.get(id).sala === comId && !canalDe(id));
+  }
 
   if (vozId && vozCom?.id === comunidade?.id) {
     const cv = canalDe(vozId);
@@ -1894,6 +1915,25 @@ let seletorCancelado = false;   // o usuário fechou o seletor (não mostra erro
 let seletorSemSom = false;      // escolheu compartilhar sem o som do PC
 let stFontes = [], stAba = 'tela', stEscolha = null, stRespondido = true;
 
+/* ---------- atualização automática do app (Orbyt 1.1+) ---------- */
+function mostrarAtualizacao(info) {
+  if (!info || info.estado !== 'pronta') return;
+  $('aaTitulo').textContent = `Nova versão do Orbyt pronta (${info.versao})`;
+  $('aaSub').textContent = vozId ? 'Você está numa call: dá pra atualizar depois, ao sair do Orbyt.' : 'Reinicie pra atualizar. Leva uns segundos.';
+  $('avisoAtualizacao').hidden = false;
+}
+if (desktop?.aoAtualizacao) {
+  desktop.aoAtualizacao(mostrarAtualizacao);
+  desktop.estadoAtualizacao?.().then(mostrarAtualizacao).catch(() => {});
+  $('aaInstalar').onclick = async () => {
+    if (vozId && !(await confirmar('Reiniciar agora?', 'Você vai sair da call por alguns segundos enquanto o Orbyt atualiza.', 'Reiniciar'))) return;
+    $('aaInstalar').disabled = true;
+    $('aaInstalar').textContent = 'Reiniciando…';
+    desktop.instalarAtualizacao();
+  };
+  $('aaFechar').onclick = () => { $('avisoAtualizacao').hidden = true; toast('Tudo bem: a atualização entra quando você sair do Orbyt.', 3500); };
+}
+
 if (desktop) {
   document.documentElement.classList.add('desktop');
   desktop.aoEscolherTela(abrirSeletorTela);
@@ -2628,7 +2668,8 @@ function renderCanais() {
 
   for (const c of canais) {
     const voz = c.tipo === 'voz';
-    const item = elem('div', 'canal' + (c.id === vistoId ? ' ativo' : '') + (c.id === vozId ? ' conectado' : ''));
+    const naoLida = naoLidas.has(c.id) && c.id !== chatCanalId;
+    const item = elem('div', 'canal' + (c.id === vistoId ? ' ativo' : '') + (c.id === vozId ? ' conectado' : '') + (naoLida ? ' nao-lida' : ''));
     const b = elem('button', 'canal-btn');
     b.innerHTML = ic(voz ? 'volume2' : 'hash', 18);
     b.append(elem('span', 'nome', c.nome));
@@ -2687,6 +2728,160 @@ function renderCanais() {
   }
   if (!lt.children.length) lt.appendChild(elem('div', 'lista-vazia', 'Nenhum canal de texto'));
   if (!lv.children.length) lv.appendChild(elem('div', 'lista-vazia', 'Nenhum canal de voz'));
+}
+
+/* =====================================================================
+   MENSAGENS NÃO LIDAS E NOTIFICAÇÕES
+   Fica guardado (neste PC) até quando cada canal foi lido. Uma assinatura do
+   realtime recebe as mensagens novas de todas as minhas comunidades (o RLS só
+   entrega as das comunidades em que sou membro).
+   ===================================================================== */
+
+const naoLidasDaCom = salaId => { let n = 0; naoLidas.forEach(v => v.sala === salaId && (n += v.n)); return n; };
+const totalNaoLidas = () => { let n = 0; naoLidas.forEach(v => (n += v.n)); return n; };
+const ehRegistroCall = msg => typeof msg.texto === 'string' && msg.texto.startsWith(MARCA_CALL);
+const janelaAtiva = () => document.visibilityState === 'visible' && document.hasFocus();
+const lendoCanal = canalId => chatCanalId === canalId && janelaAtiva();
+
+async function iniciarAvisos() {
+  pararAvisos();
+  if (!lidasDesde) { lidasDesde = Date.now(); guardado.salvar('lidasDesde', lidasDesde); }
+  const meuId = eu.id;
+  // o que chegou enquanto eu estava fora (até 14 dias)
+  const desde = new Date(Math.max(lidasDesde, Date.now() - 14 * 864e5)).toISOString();
+  const { data } = await sb.from('mensagens').select('sala_id, canal_id, user_id, criado_em, texto')
+    .neq('user_id', meuId).gt('criado_em', desde).order('criado_em', { ascending: false }).limit(1000);
+  if (eu?.id !== meuId) return;
+  for (const m of data || []) {
+    if (ehRegistroCall(m) || m.canal_id === chatCanalId) continue;
+    if (new Date(m.criado_em).getTime() <= (lidas[m.canal_id] || 0)) continue;
+    const v = naoLidas.get(m.canal_id) || { sala: m.sala_id, n: 0 };
+    v.n++;
+    naoLidas.set(m.canal_id, v);
+  }
+  atualizarNaoLidas();
+  canalAvisos = sb.channel('avisos:' + meuId)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'mensagens' }, ({ new: msg }) => chegouMensagem(msg))
+    .subscribe();
+}
+
+function pararAvisos() {
+  if (canalAvisos) { sb.removeChannel(canalAvisos); canalAvisos = null; }
+  naoLidas.clear();
+  atualizarNaoLidas();
+}
+
+function marcarLido(canalId, ultimaEm) {
+  if (!canalId) return;
+  const t = ultimaEm ? new Date(ultimaEm).getTime() : Date.now();
+  if (t > (lidas[canalId] || 0)) { lidas[canalId] = t; guardado.salvar('lidas', lidas); }
+  if (naoLidas.delete(canalId)) atualizarNaoLidas();
+}
+
+function limparNaoLidas(remover) {
+  let mudou = false;
+  for (const id of [...naoLidas.keys()]) if (remover(id)) { naoLidas.delete(id); mudou = true; }
+  if (mudou) atualizarNaoLidas(false);
+}
+
+let totalAnterior = 0;
+function atualizarNaoLidas(redesenhar = true) {
+  const total = totalNaoLidas();
+  document.title = total ? `(${total > 99 ? '99+' : total}) Orbyt` : 'Orbyt';
+  if (total !== totalAnterior) desktop?.naoLidas?.(total);
+  totalAnterior = total;
+  if (redesenhar && eu) { renderRail(); if (comunidade) renderCanais(); }
+}
+
+async function chegouMensagem(msg) {
+  if (!eu || !msg?.canal_id) return;
+  if (msg.user_id === eu.id) return;
+  if (lendoCanal(msg.canal_id)) return marcarLido(msg.canal_id, msg.criado_em);
+  if (ehRegistroCall(msg)) return;
+  const v = naoLidas.get(msg.canal_id) || { sala: msg.sala_id, n: 0 };
+  v.n++;
+  naoLidas.set(msg.canal_id, v);
+  atualizarNaoLidas();
+  avisar(msg);
+}
+
+let ultimoSom = 0;
+async function avisar(msg) {
+  if (avisoCfg.som && performance.now() - ultimoSom > 1500) { ultimoSom = performance.now(); bip('msg'); }
+  // com a janela aberta e na frente, só o som e o negrito (igual ao Discord)
+  if (!avisoCfg.notificar || janelaAtiva() || !('Notification' in window) || Notification.permission !== 'granted') return;
+  await garantirPerfis([msg.user_id]);
+  const p = perfis.get(msg.user_id) || { apelido: 'Alguém' };
+  const com = comunidades.find(c => c.id === msg.sala_id);
+  const c = await infoDoCanal(msg.canal_id, msg.sala_id);
+  const onde = c ? (c.tipo === 'voz' ? c.nome : '#' + c.nome) : '';
+  const corpo = (msg.texto || '').trim() || (msg.anexo_url ? '📷 Imagem' : 'Mensagem nova');
+  try {
+    const n = new Notification(`${p.apelido}${onde ? ' em ' + onde : ''}`, {
+      body: (com ? com.nome + ' · ' : '') + (corpo.length > 160 ? corpo.slice(0, 157) + '…' : corpo),
+      icon: fotoValida(p.foto) ? p.foto : 'assets/logo.svg',
+      tag: 'canal-' + msg.canal_id, // várias do mesmo canal viram uma só
+      silent: true,                  // o som é o nosso
+    });
+    n.onclick = () => { n.close(); irParaMensagem(msg.sala_id, msg.canal_id); };
+  } catch {}
+}
+
+async function infoDoCanal(canalId, salaId) {
+  if (salaId === comunidade?.id && canalDe(canalId)) return canalDe(canalId);
+  if (!infoCanais.has(canalId)) {
+    const { data } = await sb.from('canais').select('nome, tipo').eq('id', canalId).maybeSingle();
+    if (data) infoCanais.set(canalId, data);
+  }
+  return infoCanais.get(canalId) || null;
+}
+
+async function irParaMensagem(salaId, canalId) {
+  desktop?.mostrar?.();
+  window.focus();
+  const s = comunidades.find(c => c.id === salaId);
+  if (!s) return;
+  const c = await infoDoCanal(canalId, salaId);
+  // chat de um canal de voz em que não estou: só abre a comunidade (clicar no canal entraria na call)
+  if (c?.tipo === 'voz' && vozId !== canalId) return abrirComunidade(s);
+  await abrirComunidade(s, canalId);
+}
+
+// voltou pra janela: o canal aberto conta como lido
+const lerCanalAberto = () => { if (chatCanalId && janelaAtiva()) marcarLido(chatCanalId, ultimaMsgEm()); };
+const ultimaMsgEm = () => { const el = [...$('mensagens').querySelectorAll('[data-t]')].pop(); return el ? +el.dataset.t : null; };
+addEventListener('focus', lerCanalAberto);
+document.addEventListener('visibilitychange', lerCanalAberto);
+
+/* ---------- configuração no card de perfil ---------- */
+function renderAvisosCfg() {
+  $('pcNotificar').checked = avisoCfg.notificar && (!('Notification' in window) || Notification.permission !== 'denied');
+  $('pcSomMsg').checked = avisoCfg.som;
+}
+$('pcNotificar').onchange = async () => {
+  avisoCfg.notificar = $('pcNotificar').checked;
+  if (avisoCfg.notificar && 'Notification' in window && Notification.permission !== 'granted') {
+    const r = await Notification.requestPermission().catch(() => 'denied');
+    if (r !== 'granted') {
+      avisoCfg.notificar = false;
+      toast('O navegador bloqueou as notificações. Libere no cadeado ao lado do endereço do site.', 5000);
+    }
+  }
+  guardado.salvar('avisos', avisoCfg);
+  renderAvisosCfg();
+};
+$('pcSomMsg').onchange = () => {
+  avisoCfg.som = $('pcSomMsg').checked;
+  guardado.salvar('avisos', avisoCfg);
+  if (avisoCfg.som) bip('msg');
+};
+renderAvisosCfg();
+// no navegador, pede a permissão no primeiro clique (no app desktop ela já vem liberada)
+if ('Notification' in window && Notification.permission === 'default' && avisoCfg.notificar) {
+  document.addEventListener('click', function pedir() {
+    document.removeEventListener('click', pedir);
+    if (eu) Notification.requestPermission().then(renderAvisosCfg).catch(() => {});
+  });
 }
 
 /* =====================================================================
@@ -2751,6 +2946,7 @@ async function carregarMensagens(c) {
   data.reverse().forEach(adicionarMensagem);
   const m = $('mensagens');
   m.scrollTop = m.scrollHeight;
+  marcarLido(c.id, data.length ? data[data.length - 1].criado_em : null);
 }
 
 function assinarChat(canalId) {
@@ -2760,6 +2956,7 @@ function assinarChat(canalId) {
         if (chatCanalId !== canalId) return;
         await garantirPerfis([msg.user_id]);
         if (chatCanalId === canalId) adicionarMensagem(msg);
+        if (lendoCanal(canalId)) marcarLido(canalId, msg.criado_em);
       })
     .on('broadcast', { event: 'apagou' }, ({ payload }) => {
       if (chatCanalId === canalId && payload?.id != null) removerMensagemDaTela(payload.id);

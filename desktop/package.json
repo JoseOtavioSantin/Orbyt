@@ -1,7 +1,7 @@
 {
   "name": "orbyt-desktop",
   "productName": "Orbyt",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Orbyt: comunidades com chat, voz e compartilhamento de tela",
   "author": "Orbyt",
   "private": true,
@@ -9,7 +9,7 @@
   "scripts": {
     "icones": "node gerar-icones.mjs",
     "start": "electron .",
-    "dist": "npm run icones && electron-builder --win"
+    "dist": "npm run icones && electron-builder --win --publish never"
   },
   "build": {
     "appId": "app.orbyt.desktop",
@@ -44,11 +44,22 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Orbyt",
       "artifactName": "Orbyt-Setup.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "JoseOtavioSantin",
+        "repo": "Orbyt",
+        "releaseType": "release"
+      }
+    ]
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

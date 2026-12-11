@@ -13,4 +13,12 @@ contextBridge.exposeInMainWorld('orbytDesktop', {
   emChamada: valor => ipcRenderer.send('orbyt:em-chamada', !!valor),
   // Atalhos globais (Ctrl+Shift+M / Ctrl+Shift+D) e menu da bandeja
   aoAtalho: fn => ipcRenderer.on('orbyt:atalho', (_e, qual) => fn(qual)),
+  // Mensagens não lidas: bolinha no ícone da barra de tarefas
+  naoLidas: total => ipcRenderer.send('orbyt:nao-lidas', Number(total) || 0),
+  // Traz a janela pra frente (clique numa notificação)
+  mostrar: () => ipcRenderer.send('orbyt:mostrar'),
+  // Atualização automática
+  aoAtualizacao: fn => ipcRenderer.on('orbyt:atualizacao', (_e, info) => fn(info)),
+  estadoAtualizacao: () => ipcRenderer.invoke('orbyt:estado-atualizacao'),
+  instalarAtualizacao: () => ipcRenderer.send('orbyt:instalar-atualizacao'),
 });

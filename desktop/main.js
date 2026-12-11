@@ -8,6 +8,11 @@ const {
   Tray, Menu, globalShortcut, nativeImage, nativeTheme,
 } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
+
+// Atualização automática pelas releases do GitHub (JoseOtavioSantin/Orbyt)
+let autoUpdater = null;
+try { ({ autoUpdater } = require('electron-updater')); } catch {}
 
 // Endereço do Orbyt na web (troque aqui se mudar o domínio na Vercel)
 const APP_URL = process.env.ORBYT_URL || 'https://tela-seven-chi.vercel.app/';
@@ -19,6 +24,8 @@ let bandeja = null;
 let saindo = false;
 let pedidoTela = null; // pedido de compartilhamento esperando o usuário escolher a tela
 let emChamada = false;  // o site avisa quando entra/sai de um canal de voz
+let atualizacaoPronta = null; // versão nova já baixada, esperando reiniciar
+let naoLidasAntes = 0;
 
 const confiavel = url => { try { return new URL(url).origin === ORIGEM; } catch { return false; } };
 
@@ -71,6 +78,7 @@ function criarJanela() {
     }
   });
   janela.once('ready-to-show', () => janela.show());
+  janela.on('focus', () => janela.flashFrame(false));
   janela.loadURL(APP_URL);
 
   // Sem internet / site fora do ar: mostra a tela offline com botão de tentar de novo
@@ -133,6 +141,24 @@ function configurarSessao() {
     }
   });
 
+  // mensagens não lidas: bolinha vermelha no ícone da barra de tarefas e o ícone pisca
+  ipcMain.on('orbyt:nao-lidas', (e, total) => {
+    if (!janela || e.sender !== janela.webContents) return;
+    const n = Math.max(0, Math.min(9999, Number(total) || 0));
+    janela.setOverlayIcon(n ? bolinha() : null, n ? `${n} mensagens não lidas` : '');
+    bandeja?.setToolTip(n ? `Orbyt · ${n} ${n === 1 ? 'mensagem nova' : 'mensagens novas'}` : 'Orbyt');
+    if (n > naoLidasAntes && !janela.isFocused()) janela.flashFrame(true);
+    naoLidasAntes = n;
+  });
+  // clicar numa notificação traz o app pra frente
+  ipcMain.on('orbyt:mostrar', e => { if (janela && e.sender === janela.webContents) mostrar(); });
+  ipcMain.handle('orbyt:estado-atualizacao', () => (atualizacaoPronta ? { estado: 'pronta', versao: atualizacaoPronta } : null));
+  ipcMain.on('orbyt:instalar-atualizacao', e => {
+    if (!janela || e.sender !== janela.webContents || !atualizacaoPronta || !autoUpdater) return;
+    saindo = true;
+    autoUpdater.quitAndInstall(true, true); // instala sem perguntar e abre de novo
+  });
+
   ipcMain.on('orbyt:em-chamada', (e, valor) => {
     if (janela && e.sender === janela.webContents) emChamada = !!valor;
   });
@@ -149,19 +175,62 @@ function configurarSessao() {
   });
 }
 
-function criarBandeja() {
-  const img = nativeImage.createFromPath(path.join(__dirname, 'build', 'bandeja.png'));
-  bandeja = new Tray(img.isEmpty() ? nativeImage.createFromPath(ICONE).resize({ width: 16, height: 16 }) : img);
-  bandeja.setToolTip('Orbyt');
-  bandeja.setContextMenu(Menu.buildFromTemplate([
+// Bolinha vermelha (16x16) pro ícone da barra de tarefas
+let imgBolinha = null;
+function bolinha() {
+  if (imgBolinha) return imgBolinha;
+  const t = 16, buf = Buffer.alloc(t * t * 4);
+  for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) {
+    const d = Math.hypot(x + 0.5 - t / 2, y + 0.5 - t / 2);
+    const a = Math.max(0, Math.min(1, t / 2 - d)); // borda suave
+    const i = (y * t + x) * 4;
+    buf[i] = 0x45; buf[i + 1] = 0x42; buf[i + 2] = 0xed; buf[i + 3] = Math.round(a * 255); // BGRA
+  }
+  imgBolinha = nativeImage.createFromBitmap(buf, { width: t, height: t });
+  return imgBolinha;
+}
+
+/* ---------- atualização automática ---------- */
+function registroAtualizacao(texto) {
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'atualizacao.log'), new Date().toISOString() + ' ' + texto + '\n'); } catch {}
+}
+function configurarAtualizacao() {
+  if (!autoUpdater || !app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true; // se não reiniciar agora, instala ao sair do Orbyt
+  autoUpdater.logger = { info: registroAtualizacao, warn: registroAtualizacao, error: registroAtualizacao, debug: () => {} };
+  autoUpdater.on('update-downloaded', info => {
+    atualizacaoPronta = info.version;
+    janela?.webContents.send('orbyt:atualizacao', { estado: 'pronta', versao: info.version });
+    bandeja?.setContextMenu(menuBandeja());
+  });
+  autoUpdater.on('error', e => registroAtualizacao('erro: ' + (e?.message || e)));
+  const checar = () => autoUpdater.checkForUpdates().catch(e => registroAtualizacao('falhou: ' + e.message));
+  setTimeout(checar, 10_000);                  // logo depois de abrir
+  setInterval(checar, 3 * 60 * 60 * 1000);     // e a cada 3 horas
+}
+
+function menuBandeja() {
+  return Menu.buildFromTemplate([
+    ...(atualizacaoPronta ? [
+      { label: `Reiniciar e atualizar (versão ${atualizacaoPronta})`, click: () => { saindo = true; autoUpdater.quitAndInstall(true, true); } },
+      { type: 'separator' },
+    ] : []),
     { label: 'Abrir o Orbyt', click: () => mostrar({ atualizar: true }) },
     { label: 'Recarregar (F5)', click: () => { recarregar(); mostrar(); } },
     { type: 'separator' },
     { label: 'Ligar/desligar microfone (Ctrl+Shift+M)', click: () => enviarAtalho('mic') },
     { label: 'Ensurdecer (Ctrl+Shift+D)', click: () => enviarAtalho('surdo') },
     { type: 'separator' },
-    { label: 'Sair do Orbyt', click: () => { saindo = true; app.quit(); } },
-  ]));
+    { label: `Sair do Orbyt (v${app.getVersion()})`, click: () => { saindo = true; app.quit(); } },
+  ]);
+}
+
+function criarBandeja() {
+  const img = nativeImage.createFromPath(path.join(__dirname, 'build', 'bandeja.png'));
+  bandeja = new Tray(img.isEmpty() ? nativeImage.createFromPath(ICONE).resize({ width: 16, height: 16 }) : img);
+  bandeja.setToolTip('Orbyt');
+  bandeja.setContextMenu(menuBandeja());
   bandeja.on('click', () => mostrar({ atualizar: true }));
 }
 
@@ -180,6 +249,7 @@ app.whenReady().then(async () => {
   configurarSessao();
   criarBandeja();
   registrarAtalhos();
+  configurarAtualizacao();
 });
 
 app.on('before-quit', () => { saindo = true; });
