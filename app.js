@@ -505,10 +505,12 @@ $('cfgSair').onclick = () => { fecharConfig(); sairDaConta(); };
 $('pcEditar').onclick = () => abrirConfig('perfil');
 $('pcConfig').onclick = () => abrirConfig(secaoConfig === 'perfil' ? 'voz' : secaoConfig);
 
+// o Electron põe "Orbyt/1.2.0" no user agent
+const versaoApp = () => /(?:Orbyt|orbyt-desktop)\/(\d+\.\d+\.\d+)/i.exec(navigator.userAgent)?.[1] || null;
+
 function renderSobre() {
   let txt = 'Versão web (no navegador)';
-  // o Electron põe "Orbyt/1.1.0" no user agent
-  const v = /(?:Orbyt|orbyt-desktop)\/(\d+\.\d+\.\d+)/i.exec(navigator.userAgent)?.[1];
+  const v = versaoApp();
   if (desktop) txt = 'App para Windows' + (v ? ' · versão ' + v : '');
   $('cfgVersao').textContent = txt;
 }
@@ -2082,6 +2084,16 @@ setInterval(() => {
    APP DESKTOP (Orbyt para Windows): seletor de tela próprio e atalhos globais
    ===================================================================== */
 const desktop = window.orbytDesktop || null;
+
+// versão no pé da barra da esquerda (ao lado da sua foto); clicar abre "atualizações"
+{
+  const v = versaoApp();
+  const b = $('railVersao');
+  b.textContent = desktop && v ? 'v' + v : 'web';
+  b.dataset.tip = desktop && v ? `Orbyt ${v} · ver atualizações` : 'Versão web · ver atualizações';
+  b.onclick = () => { abrirAtualizacoes(); fecharMenuMobile(); };
+}
+
 let seletorCancelado = false;   // o usuário fechou o seletor (não mostra erro)
 let seletorSemSom = false;      // escolheu compartilhar sem o som do PC
 let stFontes = [], stAba = 'tela', stEscolha = null, stRespondido = true;
