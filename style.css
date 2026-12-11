@@ -984,6 +984,19 @@ kbd {
   background: var(--elev); border: 1px solid transparent; color: var(--txt2); cursor: pointer; font: inherit;
 }
 .pc-ruido button:hover { background: #22262e; }
+.pc-ruido.duas { grid-template-columns: repeat(2, 1fr); }
+/* apertar pra falar */
+.ptt-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: var(--txt2); }
+.ptt-linha[hidden] { display: none; }
+.ptt-linha kbd {
+  min-width: 34px; padding: 5px 10px; border-radius: 7px; background: var(--elev); border: 1px solid var(--linha2);
+  border-bottom-width: 3px; color: var(--txt); font: 700 13px/1.2 inherit; font-family: inherit; text-align: center;
+}
+.ptt-linha kbd.gravando { border-color: var(--acc); color: #8ea2ff; animation: ptt-pisca 1s infinite; }
+@keyframes ptt-pisca { 50% { opacity: .55; } }
+.ptt-linha small { flex-basis: 100%; color: var(--sub); font-size: 12px; }
+.icone-btn.ptt:not(.ptt-falando), .dock-btn.ptt:not(.ptt-falando) { color: var(--sub); }
+.icone-btn.ptt-falando, .dock-btn.ptt-falando { color: #3ba55d; box-shadow: inset 0 0 0 2px #3ba55d66; }
 .pc-ruido button.sel { border-color: var(--acc); background: #5a7cff1a; color: var(--txt); }
 .pc-ruido b { font-size: 13px; }
 .pc-ruido small { font-size: 10.5px; color: var(--sub); line-height: 1.25; }

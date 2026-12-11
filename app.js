@@ -129,6 +129,12 @@ let buscandoNovidades = null;
 const digitandoAgora = new Map(); // "digitando…": user id → timeout que esconde
 let ultimoAvisoDigitando = 0;
 const meuMicLigado = () => !!micStream && !micMutado && !surdo;
+// apertar pra falar (ver "APERTAR PRA FALAR")
+let modoPtt = guardado.ler('modoPtt', false);
+let teclaPtt = guardado.ler('teclaPtt', { code: 'KeyV', nome: 'V' });
+let pttApertado = false;
+// o que realmente sai pro microfone da call agora
+const transmitindoVoz = () => !micMutado && !surdo && (!modoPtt || pttApertado);
 const pintarRange = r => r.style.setProperty('--p', r.value / r.max * 100 + '%');
 const iconeVolume = v => (v <= 0 ? 'volumeX' : v < .34 ? 'volume0' : v < .67 ? 'volume1' : 'volume2');
 const formatarNomeTexto = n => n.toLowerCase().replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'canal';
@@ -2292,8 +2298,105 @@ $('btnSurdo').onclick = $('btnSurdoMini').onclick = alternarSurdo;
 document.addEventListener('keydown', e => {
   if (!comunidade || $('modal').open || e.ctrlKey || e.altKey || e.metaKey) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  if (modoPtt && e.code === teclaPtt.code) return; // a tecla é do apertar pra falar
   if (e.key.toLowerCase() === 'm') alternarMic();
 });
+
+/* ---------- APERTAR PRA FALAR ----------
+   Segurando a tecla (ou botão lateral do mouse) o mic transmite; soltou, corta
+   (com 200 ms de folga pra não comer o fim da palavra). Funciona com o Orbyt na frente. */
+let timerSoltarPtt = null;
+let gravandoPtt = false;
+const emCampoDeTexto = () => ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+
+function pttMudou(apertado) {
+  clearTimeout(timerSoltarPtt);
+  if (!apertado) {
+    if (!pttApertado) return;
+    timerSoltarPtt = setTimeout(() => { pttApertado = false; aplicarPtt(); }, 200);
+    return;
+  }
+  if (pttApertado) return;
+  pttApertado = true;
+  aplicarPtt();
+}
+function aplicarPtt() {
+  micStream?.getAudioTracks().forEach(t => (t.enabled = transmitindoVoz()));
+  atualizarBotoes();
+}
+
+const nomeTecla = e => {
+  if (e.type?.startsWith('mouse')) return 'Mouse ' + (e.button + 1);
+  if (/^Key[A-Z]$/.test(e.code)) return e.code.slice(3);
+  if (/^Digit\d$/.test(e.code)) return e.code.slice(5);
+  if (/^Numpad/.test(e.code)) return 'Num ' + e.code.slice(6);
+  const nomes = { Space: 'Espaço', CapsLock: 'Caps Lock', ShiftLeft: 'Shift esq.', ShiftRight: 'Shift dir.', ControlLeft: 'Ctrl esq.',
+    ControlRight: 'Ctrl dir.', AltLeft: 'Alt', AltRight: 'Alt Gr', Backquote: "'", Tab: 'Tab', Backslash: '\\' };
+  return nomes[e.code] || e.code;
+};
+const codigoMouse = e => 'Mouse' + e.button;
+
+window.addEventListener('keydown', e => {
+  if (gravandoPtt) return;
+  if (!modoPtt || !vozId || e.code !== teclaPtt.code || e.repeat) return;
+  if (emCampoDeTexto() && !/^(Shift|Control|Alt|CapsLock|F\d)/.test(e.code)) return; // digitando no chat
+  pttMudou(true);
+}, true);
+window.addEventListener('keyup', e => { if (modoPtt && e.code === teclaPtt.code) pttMudou(false); }, true);
+window.addEventListener('mousedown', e => {
+  if (gravandoPtt || !modoPtt || !vozId || e.button < 3 || codigoMouse(e) !== teclaPtt.code) return;
+  e.preventDefault(); // botão lateral: não volta a página
+  pttMudou(true);
+}, true);
+window.addEventListener('mouseup', e => { if (modoPtt && codigoMouse(e) === teclaPtt.code) { e.preventDefault(); pttMudou(false); } }, true);
+window.addEventListener('blur', () => pttMudou(false)); // trocou de janela: solta
+
+function renderEntrada() {
+  document.querySelectorAll('[data-entrada]').forEach(b => b.classList.toggle('sel', (b.dataset.entrada === 'ptt') === modoPtt));
+  $('pttLinha').hidden = !modoPtt;
+  $('pttTecla').textContent = teclaPtt.nome;
+  $('pttDica').textContent = desktop
+    ? 'Por enquanto funciona com o Orbyt na frente (no jogo ainda não).'
+    : 'Funciona com o Orbyt aberto na frente.';
+}
+document.querySelectorAll('[data-entrada]').forEach(b => (b.onclick = () => {
+  modoPtt = b.dataset.entrada === 'ptt';
+  guardado.salvar('modoPtt', modoPtt);
+  pttApertado = false;
+  renderEntrada();
+  aplicarEstadoAudio();
+  toast(modoPtt ? `Apertar pra falar: segure ${teclaPtt.nome} pra falar.` : 'Detecção de voz: o mic fica aberto enquanto ligado.', 2600);
+}));
+$('pttTrocar').onclick = () => {
+  if (gravandoPtt) return;
+  gravandoPtt = true;
+  $('pttTecla').textContent = 'Aperte uma tecla…';
+  $('pttTecla').classList.add('gravando');
+  const fim = (nova) => {
+    window.removeEventListener('keydown', tecla, true);
+    window.removeEventListener('mousedown', mouse, true);
+    gravandoPtt = false;
+    $('pttTecla').classList.remove('gravando');
+    if (nova) { teclaPtt = nova; guardado.salvar('teclaPtt', teclaPtt); toast('Tecla do apertar pra falar: ' + nova.nome, 2000); }
+    renderEntrada();
+    atualizarBotoes();
+  };
+  const tecla = e => {
+    e.preventDefault(); e.stopPropagation();
+    if (e.code === 'Escape') return fim(null);
+    fim({ code: e.code, nome: nomeTecla(e) });
+  };
+  const mouse = e => {
+    if (e.button < 3) return; // esquerdo/direito/meio ficam pro uso normal
+    e.preventDefault(); e.stopPropagation();
+    fim({ code: codigoMouse(e), nome: nomeTecla(e) });
+  };
+  setTimeout(() => {
+    window.addEventListener('keydown', tecla, true);
+    window.addEventListener('mousedown', mouse, true);
+  }, 0);
+};
+renderEntrada();
 
 /* ---------- dispositivos de áudio (microfone e saída) ---------- */
 function garantirAudioCtx() {
@@ -2506,7 +2609,7 @@ async function ligarMic() {
   }
   micProc = m.stream; micBruto = m.bruto; micTratamento = m.nos;
   micStream = new MediaStream(m.stream.getAudioTracks());
-  micStream.getAudioTracks().forEach(t => (t.enabled = !micMutado && !surdo));
+  micStream.getAudioTracks().forEach(t => (t.enabled = transmitindoVoz()));
   peers.forEach(adicionarTracksLocais);
   monitorarFala(eu.id, micStream);
   return true;
@@ -2545,7 +2648,7 @@ async function reabrirMic() {
   }
   const velho = micStream.getAudioTracks()[0];
   const novo = m.stream.getAudioTracks()[0];
-  novo.enabled = !micMutado && !surdo;
+  novo.enabled = transmitindoVoz();
   for (const p of peers.values()) {
     const sender = p.senders.get(velho);
     if (!sender) continue;
@@ -2645,7 +2748,7 @@ function alternarSurdo() {
 }
 
 function aplicarEstadoAudio() {
-  micStream?.getAudioTracks().forEach(t => (t.enabled = !micMutado && !surdo));
+  micStream?.getAudioTracks().forEach(t => (t.enabled = transmitindoVoz()));
   aplicarVolumeMusica();
   aplicarVolumes();
   atualizarBotoes();
@@ -2658,7 +2761,9 @@ function atualizarBotoes() {
   for (const b of [$('btnMic'), $('btnMicMini')]) {
     b.innerHTML = ic(micOn ? 'mic' : 'micOff', b.id === 'btnMic' ? 20 : 18);
     b.classList.toggle('desligado', !micOn);
-    b.dataset.tip = micOn ? 'Desligar microfone (M)' : 'Ligar microfone (M)';
+    b.classList.toggle('ptt', micOn && modoPtt);
+    b.classList.toggle('ptt-falando', micOn && modoPtt && pttApertado);
+    b.dataset.tip = micOn ? (modoPtt ? `Apertar pra falar: segure ${teclaPtt.nome} · clique pra desligar o mic (M)` : 'Desligar microfone (M)') : 'Ligar microfone (M)';
   }
   for (const b of [$('btnSurdo'), $('btnSurdoMini')]) {
     b.innerHTML = ic(surdo ? 'headphonesOff' : 'headphones', b.id === 'btnSurdo' ? 20 : 18);
