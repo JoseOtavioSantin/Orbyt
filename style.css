@@ -674,6 +674,7 @@ html.desktop .baixar-app { display: none; } /* já está no app */
 .pc-cor:hover { transform: scale(1.12); }
 .pc-cor.sel { box-shadow: 0 0 0 2px #0c0d11, 0 0 0 4px #fff; }
 .pc-botoes { display: flex; gap: 6px; }
+.st-audio-dica { color: var(--sub); font-weight: 400; }
 .pc-rotulo-linha { display: flex; align-items: center; justify-content: space-between; }
 .pc-rotulo-linha .link { font-size: 11.5px; text-transform: none; letter-spacing: 0; }
 .pc-rotulo-linha .link.ativo { color: var(--verm); }

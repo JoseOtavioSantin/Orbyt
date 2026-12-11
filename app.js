@@ -1473,7 +1473,9 @@ async function compartilharTela() {
   try {
     const s = await navigator.mediaDevices.getDisplayMedia({
       video: restricoesVideo(q),
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      // restrictOwnAudio: pega o som do PC MENOS o do próprio Orbyt (voz da call e música),
+      // senão quem assiste ouve a própria voz de volta
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true },
       systemAudio: 'include',
       selfBrowserSurface: 'exclude',
       surfaceSwitching: 'include',
