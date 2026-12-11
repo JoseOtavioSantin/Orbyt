@@ -141,6 +141,10 @@ const dmDe = salaId => dms.find(d => d.sala.id === salaId);
 let jogoAtual = null;
 let mostrarJogo = guardado.ler('mostrarJogo', true);
 const meuJogo = () => (mostrarJogo && jogoAtual ? jogoAtual : null);
+// mensagens fixadas do canal aberto (ver MENSAGENS FIXADAS)
+const fixadas = new Map();    // id -> mensagem
+let temV11 = true;            // banco com a atualizacao-v11.sql
+const podeFixar = () => souDono() || !!comunidade?.dm;
 // o que realmente sai pro microfone da call agora
 const transmitindoVoz = () => !micMutado && !surdo && (!modoPtt || pttApertado);
 const pintarRange = r => r.style.setProperty('--p', r.value / r.max * 100 + '%');
@@ -219,10 +223,10 @@ function abrirMenu(ancora, itens, opcoes) {
   posicionar(m, ancora, opcoes);
 }
 
-function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao']) $(id).hidden = true; }
+function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas']) $(id).hidden = true; }
 document.addEventListener('mousedown', e => {
   if (e.target.closest('.modal')) return; // confirmação aberta por cima de um card
-  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao']) {
+  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao', 'popFixadas']) {
     const el = $(id);
     if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) el.hidden = true;
   }
@@ -1022,6 +1026,7 @@ function atualizarTopo() {
     $('topoTitulo').textContent = p?.apelido || 'Mensagem direta';
     $('topoDesc').textContent = 'Mensagem direta';
     $('btnChatToggle').hidden = true;
+    $('btnFixadas').hidden = false;
     return;
   }
   if (!comunidade && abaInicio === 'atualizacoes') {
@@ -1029,6 +1034,7 @@ function atualizarTopo() {
     $('topoTitulo').textContent = 'atualizações';
     $('topoDesc').textContent = 'O que mudou no Orbyt';
     $('btnChatToggle').hidden = true;
+    $('btnFixadas').hidden = true;
     return;
   }
   $('topoIcone').innerHTML = ic(!comunidade ? 'home' : c?.tipo === 'voz' ? 'volume2' : 'hash', 20);
@@ -1036,6 +1042,7 @@ function atualizarTopo() {
   $('topoDesc').textContent = c ? (c.tipo === 'voz' ? 'Canal de voz' : 'Canal de texto') + ' · ' + comunidade.nome : '';
   $('btnChatToggle').hidden = c?.tipo !== 'voz';
   $('btnChatToggle').classList.toggle('ativo', chatLateral);
+  $('btnFixadas').hidden = !c || (c.tipo === 'voz' && !chatLateral);
 }
 
 // Sai da comunidade que está na tela. A chamada continua (se for nesta comunidade,
@@ -3789,6 +3796,8 @@ function fecharChat() {
   fecharMencoes();
   cacheMsgs.clear();
   reacoesMsg.clear();
+  fixadas.clear();
+  $('popFixadas').hidden = true;
   digitandoAgora.forEach(t => clearTimeout(t));
   digitandoAgora.clear();
   ultimoAvisoDigitando = 0;
@@ -3838,6 +3847,7 @@ async function carregarMensagens(c) {
   m.scrollTop = m.scrollHeight;
   marcarLido(c.id, data.length ? data[data.length - 1].criado_em : null);
   carregarReacoes(data.map(x => x.id));
+  carregarFixadas(c.id);
 }
 
 function assinarChat(canalId) {
@@ -3868,6 +3878,9 @@ function assinarChat(canalId) {
       if (!cacheMsgs.has(payload.id)) return;
       await garantirPerfis(idsMencionados(payload.texto));
       aplicarEdicao(payload.id, payload.texto.slice(0, 2000), payload.editada_em || new Date().toISOString());
+    })
+    .on('broadcast', { event: 'fixou' }, () => {
+      if (chatCanalId === canalId) carregarFixadas(canalId); // relê do banco (não confia no aviso)
     })
     .on('broadcast', { event: 'reagiu' }, ({ payload }) => {
       if (chatCanalId !== canalId || !payload || typeof payload.emoji !== 'string' || !EMOJIS.includes(payload.emoji)) return;
@@ -3972,6 +3985,7 @@ function adicionarMensagem(msg) {
     const reagir = acao('smilePlus', 'Reagir', () => abrirReacoes(reagir, msg.id));
     reagir.dataset.abre = 'popReacao';
     acao('reply', 'Responder', () => responder(msg));
+    if (podeFixar()) acao('pin', fixadas.has(msg.id) ? 'Desafixar' : 'Fixar', () => alternarFixada(msg.id)).dataset.fixar = '';
     if (msg.user_id === eu.id && msg.texto) acao('pencil', 'Editar (↑ edita a última)', () => iniciarEdicao(msg.id));
     if (msg.user_id === eu.id || souDono()) {
       acao('trash', msg.user_id === eu.id ? 'Apagar (Shift+clique apaga sem perguntar)' : 'Apagar mensagem (dono)', e => apagarMensagem(msg, e.shiftKey), ' perigo');
@@ -3995,6 +4009,7 @@ function adicionarMensagem(msg) {
   delete av.dataset.av; // avatar do chat não pisca quando a pessoa fala
   el.append(av, corpo);
   box.appendChild(el);
+  if (fixadas.has(msg.id)) marcarFixada(el);
   if (colado || msg.user_id === eu?.id) box.scrollTop = box.scrollHeight;
 }
 
@@ -4055,13 +4070,15 @@ function criarCitacao(id) {
   const trecho = orig.texto?.startsWith(MARCA_CALL) ? '' : textoPlano(orig.texto).replace(/\s+/g, ' ').trim();
   c.append(av, elem('b', '', p.apelido), elem('span', '', trecho || (orig.anexo_url ? '📷 Imagem' : '…')));
   c.title = 'Ir pra mensagem';
-  c.onclick = () => {
-    const alvo = $('mensagens').querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
-    if (!alvo) return toast('Essa mensagem é mais antiga do que as que estão carregadas.', 3000);
-    alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    alvo.classList.remove('piscar'); void alvo.offsetWidth; alvo.classList.add('piscar');
-  };
+  c.onclick = () => irParaMsgNaTela(id);
   return c;
+}
+
+function irParaMsgNaTela(id) {
+  const alvo = $('mensagens').querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
+  if (!alvo) return toast('Essa mensagem é mais antiga do que as que estão carregadas.', 3000);
+  alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  alvo.classList.remove('piscar'); void alvo.offsetWidth; alvo.classList.add('piscar');
 }
 
 function responder(msg) {
@@ -4126,6 +4143,8 @@ function aplicarEdicao(id, texto, editadaEm) {
   if (!msg) return;
   msg.texto = texto;
   msg.editada_em = editadaEm;
+  const fx = fixadas.get(id);
+  if (fx) { fx.texto = texto; if (!$('popFixadas').hidden) renderFixadas(); }
   const el = $('mensagens').querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
   const txt = el?.querySelector('.txt');
   if (txt) preencherTexto(txt, msg);
@@ -4205,6 +4224,118 @@ function abrirReacoes(ancora, id) {
     pop.appendChild(b);
   }
   posicionar(pop, ancora);
+}
+
+/* =====================================================================
+   MENSAGENS FIXADAS
+   Numa comunidade só o dono fixa; numa DM, qualquer um dos dois. Grava pelo
+   fixar_mensagem() do banco (atualizacao-v11.sql), que confere quem pode.
+   Os outros recebem um aviso por broadcast e releem a lista do banco.
+   ===================================================================== */
+const avisarV11 = () => toast('Falta atualizar o banco: rode o arquivo atualizacao-v11.sql no Supabase.', 7000);
+
+async function carregarFixadas(canalId) {
+  if (!temV11 || !canalId) return;
+  const { data, error } = await sb.from('mensagens').select(camposMsg() + ', fixada_em')
+    .eq('canal_id', canalId).not('fixada_em', 'is', null)
+    .order('fixada_em', { ascending: false }).limit(50);
+  if (chatCanalId !== canalId) return;
+  if (error) {
+    if (/fixada_em/.test(error.message)) { temV11 = false; if (!$('popFixadas').hidden) renderFixadas(); }
+    return;
+  }
+  await garantirPerfis(data.flatMap(m => [m.user_id, ...idsMencionados(m.texto)]));
+  if (chatCanalId !== canalId) return;
+  fixadas.clear();
+  data.forEach(m => fixadas.set(m.id, m));
+  $('mensagens').querySelectorAll('.mensagem[data-msg]').forEach(marcarFixada);
+  $('btnFixadas').classList.toggle('tem', fixadas.size > 0);
+  if (!$('popFixadas').hidden) renderFixadas();
+}
+
+function marcarFixada(el) {
+  const on = fixadas.has(+el.dataset.msg);
+  el.classList.toggle('fixada', on);
+  const tag = el.querySelector(':scope > .tag-fixada');
+  if (on && !tag) {
+    const t = elem('span', 'tag-fixada');
+    t.innerHTML = ic('pin', 13);
+    t.title = 'Mensagem fixada';
+    el.appendChild(t);
+  } else if (!on) tag?.remove();
+  const b = el.querySelector('[data-fixar]');
+  if (b) b.dataset.tip = on ? 'Desafixar' : 'Fixar';
+}
+
+async function alternarFixada(id) {
+  if (!podeFixar()) return;
+  if (!temV11) return avisarV11();
+  const fixar = !fixadas.has(id);
+  const { error } = await sb.rpc('fixar_mensagem', { p_id: id, p_fixar: fixar });
+  if (error) {
+    if (error.code === 'PGRST202' || /schema cache|fixar_mensagem/.test(error.message)) return avisarV11();
+    return toast('Não deu pra ' + (fixar ? 'fixar' : 'desafixar') + ': ' + error.message, 5000);
+  }
+  toast(fixar ? 'Mensagem fixada. Veja todas no alfinete lá em cima.' : 'Mensagem desafixada.', 3000);
+  canalChat?.send({ type: 'broadcast', event: 'fixou', payload: { id } });
+  await carregarFixadas(chatCanalId);
+}
+
+function abrirFixadas() {
+  const pop = $('popFixadas');
+  if (!pop.hidden) { pop.hidden = true; return; }
+  fecharFlutuantes();
+  renderFixadas();
+  posicionar(pop, $('btnFixadas'));
+  // encosta na direita do botão (o botão fica no canto)
+  const r = $('btnFixadas').getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
+  carregarFixadas(chatCanalId);
+}
+$('btnFixadas').onclick = abrirFixadas;
+
+function renderFixadas() {
+  const pop = $('popFixadas');
+  pop.innerHTML = '';
+  const cab = elem('div', 'fix-cab');
+  cab.innerHTML = ic('pin', 16);
+  cab.append(elem('b', '', 'Mensagens fixadas'));
+  const lista = elem('div', 'fix-lista');
+  pop.append(cab, lista);
+  const vazio = txt => lista.appendChild(elem('p', 'fix-vazio', txt));
+  if (!temV11) return vazio('Falta rodar o atualizacao-v11.sql no Supabase pra poder fixar mensagens.');
+  if (!chatCanalId) return vazio('Abra o chat pra ver as mensagens fixadas.');
+  if (!fixadas.size) {
+    return vazio(podeFixar()
+      ? 'Nenhuma mensagem fixada ainda. Passe o mouse numa mensagem e clique no alfinete.'
+      : 'Nenhuma mensagem fixada ainda.');
+  }
+  for (const m of fixadas.values()) {
+    const p = perfis.get(m.user_id) || { apelido: '?', cor: '#555' };
+    const it = elem('div', 'fix-item');
+    const av = criarAvatar(m.user_id, p.apelido, p.cor, 28);
+    delete av.dataset.av;
+    const corpo = elem('div', 'fix-corpo');
+    const topo = elem('div', 'fix-topo');
+    const nome = elem('b', '', p.apelido);
+    nome.style.color = p.cor;
+    topo.append(nome, elem('span', 'hora', new Date(m.criado_em).toLocaleDateString('pt-BR')));
+    corpo.appendChild(topo);
+    const t = textoPlano(m.texto).trim();
+    if (t) corpo.appendChild(elem('div', 'fix-txt', t.slice(0, 500)));
+    if (m.anexo_url && anexoValido(m.anexo_url)) corpo.appendChild(elem('div', 'fix-anexo', '📷 Imagem'));
+    it.append(av, corpo);
+    it.title = 'Ir pra mensagem';
+    it.onclick = () => { pop.hidden = true; irParaMsgNaTela(m.id); };
+    if (podeFixar()) {
+      const x = elem('button', 'icone-btn fix-tirar');
+      x.innerHTML = ic('x', 14);
+      x.title = 'Desafixar';
+      x.onclick = e => { e.stopPropagation(); alternarFixada(m.id); };
+      it.appendChild(x);
+    }
+    lista.appendChild(it);
+  }
 }
 
 /* ---------- mencionar (@) ---------- */
@@ -4397,6 +4528,7 @@ async function apagarMensagem(msg, semPerguntar = false) {
 
 function removerMensagemDaTela(id) {
   cacheMsgs.delete(id);
+  if (fixadas.delete(id)) { $('btnFixadas').classList.toggle('tem', fixadas.size > 0); if (!$('popFixadas').hidden) renderFixadas(); }
   reacoesMsg.delete(id);
   document.querySelectorAll(`[data-resp="${CSS.escape(String(id))}"]`).forEach(c => c.replaceWith(criarCitacao(id)));
   if (respondendo?.id === id) cancelarResposta();
