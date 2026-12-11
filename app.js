@@ -50,6 +50,8 @@ const streamsRemotos = new Map();
 const perfis = new Map();
 const analisadores = new Map();
 let audioCtx = null;
+let micDisp = guardado.ler('micDisp', '');     // microfone escolhido ('' = padrão do Windows)
+let saidaDisp = guardado.ler('saidaDisp', ''); // saída de som escolhida
 
 // mensagens não lidas (ver "MENSAGENS NÃO LIDAS E NOTIFICAÇÕES")
 const lidas = guardado.ler('lidas', {});           // canalId -> ms da última mensagem lida
@@ -139,7 +141,7 @@ document.addEventListener('click', () => audioCtx?.state === 'suspended' && audi
 function bip(tipo) {
   if (surdo || volumeGeral <= 0) return;
   try {
-    if (!audioCtx) audioCtx = new AudioContext();
+    garantirAudioCtx();
     const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
     const [f1, f2] = tipo === 'entrar' ? [520, 780] : tipo === 'msg' ? [880, 1175] : [620, 410];
     o.type = 'sine';
@@ -451,6 +453,7 @@ function abrirPerfil() {
 
 function renderPerfilCard() {
   if (!eu) return;
+  renderDispositivos();
   $('pcBanner').style.background = `linear-gradient(135deg, ${eu.cor}, ${eu.cor}66)`;
   const av = criarAvatar(eu.id, eu.apelido, eu.cor);
   delete av.dataset.av;
@@ -1157,7 +1160,7 @@ async function entrarNaVoz(id) {
   canalVoz = canal;
   membrosVoz = membros;
   focoId = null;
-  try { if (!audioCtx) audioCtx = new AudioContext(); audioCtx.resume(); } catch {}
+  try { garantirAudioCtx().resume(); } catch {}
   if (!micMutado && !surdo) await ligarMic();
   if (vozId !== id) return;
   bip('entrar');
@@ -2008,6 +2011,58 @@ document.addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'm') alternarMic();
 });
 
+/* ---------- dispositivos de áudio (microfone e saída) ---------- */
+function garantirAudioCtx() {
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    if (saidaDisp) audioCtx.setSinkId?.(saidaDisp).catch(() => {});
+  }
+  return audioCtx;
+}
+const podeEscolherSaida = 'setSinkId' in AudioContext.prototype;
+
+// manda todos os sons do Orbyt (vozes, telas, avisos, teste de voz) pra saída escolhida
+function aplicarSaida() {
+  const id = saidaDisp || '';
+  audioCtx?.setSinkId?.(id).catch(() => {});
+  ctxRuido?.setSinkId?.(id).catch(() => {});
+  document.querySelectorAll('#audios audio, #telas .tile:not(.minha) video').forEach(el => el.setSinkId?.(id).catch(() => {}));
+}
+
+async function renderDispositivos() {
+  let lista = [];
+  try { lista = await navigator.mediaDevices.enumerateDevices(); } catch {}
+  // "default" e "communications" são atalhos do Windows: o "Padrão" já cobre
+  const reais = tipo => lista.filter(d => d.kind === tipo && d.deviceId && !['default', 'communications'].includes(d.deviceId));
+  const preencher = (sel, tipo, atual, nomeBase) => {
+    const ds = reais(tipo);
+    sel.innerHTML = '';
+    sel.appendChild(new Option('Padrão do Windows', ''));
+    ds.forEach((d, i) => sel.appendChild(new Option(d.label || `${nomeBase} ${i + 1}`, d.deviceId)));
+    // o escolhido está desconectado agora: continua na lista, marcado
+    if (atual && !ds.some(d => d.deviceId === atual)) sel.appendChild(new Option('(desconectado)', atual));
+    sel.value = atual || '';
+  };
+  preencher($('pcMicDisp'), 'audioinput', micDisp, 'Microfone');
+  preencher($('pcSaidaDisp'), 'audiooutput', saidaDisp, 'Saída');
+  $('pcSaidaLinha').hidden = !podeEscolherSaida;
+}
+
+$('pcMicDisp').onchange = async () => {
+  micDisp = $('pcMicDisp').value;
+  guardado.salvar('micDisp', micDisp);
+  await reabrirMic();
+  if (testeVoz) iniciarTesteVoz();
+  toast(micStream ? 'Microfone trocado na call.' : 'Microfone escolhido. Vale na próxima call.', 2200);
+};
+$('pcSaidaDisp').onchange = () => {
+  saidaDisp = $('pcSaidaDisp').value;
+  guardado.salvar('saidaDisp', saidaDisp);
+  aplicarSaida();
+  setTimeout(() => bip('entrar'), 150); // um "plim" pra conferir de onde sai o som
+};
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!$('perfilCard').hidden) renderDispositivos(); });
+
 /* ---------- supressão de ruído ----------
    "ia": RNNoise (rede neural, roda no próprio PC) — tira latido, teclado, ventilador, barulho de rua
    "navegador": supressão padrão do Chrome/Edge (leve)
@@ -2026,7 +2081,10 @@ let efeitosPronto = null;   // Promise do worklet de tom (efeitos-voz.js)
 
 // Um AudioContext só pro microfone, a 48 kHz (o RNNoise exige essa taxa)
 function garantirCtxMic() {
-  if (!ctxRuido) ctxRuido = new AudioContext({ sampleRate: 48000 });
+  if (!ctxRuido) {
+    ctxRuido = new AudioContext({ sampleRate: 48000 });
+    if (saidaDisp) ctxRuido.setSinkId?.(saidaDisp).catch(() => {}); // o "Testar voz" sai por aqui
+  }
   return ctxRuido;
 }
 
@@ -2088,15 +2146,24 @@ function desmontarMic(nos) {
 async function abrirMicrofone(modo, efeito = efeitoVoz) {
   const fx = efeito !== 'normal' && 'audioWorklet' in AudioContext.prototype;
   const ia = modo === 'ia' && 'audioWorklet' in AudioContext.prototype;
-  const bruto = await navigator.mediaDevices.getUserMedia({
+  const pedir = disp => navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: modo !== 'off',
       autoGainControl: modo !== 'off',
       // com a IA, a supressão do navegador fica desligada (as duas juntas deixam a voz robótica)
       noiseSuppression: modo === 'navegador',
       channelCount: 1,
+      ...(disp ? { deviceId: { exact: disp } } : {}),
     },
   });
+  let bruto;
+  try { bruto = await pedir(micDisp); }
+  catch (e) {
+    // o microfone escolhido sumiu (headset desconectado): usa o padrão do Windows
+    if (!micDisp || !['OverconstrainedError', 'NotFoundError', 'NotReadableError'].includes(e.name)) throw e;
+    toast('O microfone escolhido não foi encontrado. Usando o padrão do Windows.', 4000);
+    bruto = await pedir('');
+  }
   if (!ia && !fx) return { stream: bruto, bruto, nos: null };
   const ctx = garantirCtxMic();
   await ctx.resume();
@@ -2389,7 +2456,7 @@ function abrirVolume(ancora, id) {
 
 /* ---------- indicador de quem está falando ---------- */
 function monitorarFala(userId, stream) {
-  if (!audioCtx) audioCtx = new AudioContext();
+  garantirAudioCtx();
   if (analisadores.get(userId)?.streamId === stream.id) return;
   const src = audioCtx.createMediaStreamSource(stream);
   const an = audioCtx.createAnalyser();
@@ -2415,7 +2482,7 @@ setInterval(() => {
 function conectarGanho(id, s) {
   desligarGanho(id);
   try {
-    if (!audioCtx) audioCtx = new AudioContext();
+    garantirAudioCtx();
     const src = audioCtx.createMediaStreamSource(s), g = audioCtx.createGain();
     src.connect(g).connect(audioCtx.destination);
     ganhos.set(id, { src, g });
@@ -2442,6 +2509,7 @@ function renderAudios() {
       el.id = 'aud-' + id;
       el.dataset.id = id;
       el.autoplay = true;
+      if (saidaDisp) el.setSinkId?.(saidaDisp).catch(() => {});
       caixa.appendChild(el);
     }
     if (el.srcObject !== s) { el.srcObject = s; el.muted = true; el.play().catch(() => {}); conectarGanho(id, s); }
@@ -2550,6 +2618,7 @@ function criarTile(id, d) {
   const v = document.createElement('video');
   v.autoplay = true; v.playsInline = true;
   v.muted = !!d.minha; // não toca o próprio áudio (evita eco)
+  if (saidaDisp && !d.minha) v.setSinkId?.(saidaDisp).catch(() => {});
 
   const rot = elem('div', 'rotulo');
   const av = criarAvatar(id, d.apelido, d.cor, 24);
