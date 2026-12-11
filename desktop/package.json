@@ -1,7 +1,7 @@
 {
   "name": "orbyt-desktop",
   "productName": "Orbyt",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Orbyt: comunidades com chat, voz e compartilhamento de tela",
   "author": "Orbyt",
   "private": true,
@@ -18,6 +18,10 @@
       "output": "dist",
       "buildResources": "build"
     },
+    "npmRebuild": false,
+    "asarUnpack": [
+      "node_modules/uiohook-napi/**"
+    ],
     "files": [
       "main.js",
       "preload.js",
@@ -60,6 +64,7 @@
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "uiohook-napi": "^1.5.5"
   }
 }

@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('orbytDesktop', {
   // Posição do mouse na tela transmitida ([x, y] de 0 a 1, ou null fora dela)
   aoCursor: fn => ipcRenderer.on('orbyt:cursor', (_e, pos) => fn(Array.isArray(pos) ? [Number(pos[0]), Number(pos[1])] : null)),
   telaParou: () => ipcRenderer.send('orbyt:tela-parou'),
+  // Apertar pra falar funcionando dentro do jogo (1.3+): liga/desliga e avisa aperto/soltura
+  ptt: cfg => ipcRenderer.invoke('orbyt:ptt', cfg ? { code: String(cfg.code) } : null),
+  aoPtt: fn => ipcRenderer.on('orbyt:ptt-tecla', (_e, apertado) => fn(!!apertado)),
   // Avisa o app se está numa chamada (pra não recarregar no meio da voz)
   emChamada: valor => ipcRenderer.send('orbyt:em-chamada', !!valor),
   // Atalhos globais (Ctrl+Shift+M / Ctrl+Shift+D) e menu da bandeja

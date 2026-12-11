@@ -133,6 +133,7 @@ const meuMicLigado = () => !!micStream && !micMutado && !surdo;
 let modoPtt = guardado.ler('modoPtt', false);
 let teclaPtt = guardado.ler('teclaPtt', { code: 'KeyV', nome: 'V' });
 let pttApertado = false;
+let pttEmCall = false;
 // o que realmente sai pro microfone da call agora
 const transmitindoVoz = () => !micMutado && !surdo && (!modoPtt || pttApertado);
 const pintarRange = r => r.style.setProperty('--p', r.value / r.max * 100 + '%');
@@ -1395,6 +1396,8 @@ function renderPainelVoz() {
   atualizarTempoCall();
   if ($('painelMusica').hidden !== !vozId) renderMusica();
   desktop?.emChamada?.(!!vozId);
+  // entrou/saiu da call: liga/desliga a tecla do apertar pra falar no PC todo
+  if (!!vozId !== pttEmCall) { pttEmCall = !!vozId; if (!vozId) pttApertado = false; sincronizarPttGlobal(); }
   // bolinha de voz no ícone da comunidade: só redesenha a barra quando a chamada muda de comunidade
   if ((vozCom?.id || null) !== railVozId) { railVozId = vozCom?.id || null; renderRail(); }
   if (!vozId) return;
@@ -2349,15 +2352,27 @@ window.addEventListener('mousedown', e => {
   pttMudou(true);
 }, true);
 window.addEventListener('mouseup', e => { if (modoPtt && codigoMouse(e) === teclaPtt.code) { e.preventDefault(); pttMudou(false); } }, true);
-window.addEventListener('blur', () => pttMudou(false)); // trocou de janela: solta
+// trocou de janela: solta (a não ser que o app esteja ouvindo a tecla no PC todo)
+window.addEventListener('blur', () => { if (!pttGlobal) pttMudou(false); });
+
+// App desktop 1.3+: a tecla funciona dentro do jogo. Só liga enquanto está numa call.
+let pttGlobal = false;
+desktop?.aoPtt?.(apertado => { if (modoPtt && vozId && !gravandoPtt) pttMudou(apertado); });
+async function sincronizarPttGlobal() {
+  if (!desktop?.ptt) return;
+  const querer = modoPtt && !!vozId;
+  try { pttGlobal = querer ? !!(await desktop.ptt(teclaPtt)) : (await desktop.ptt(null), false); }
+  catch { pttGlobal = false; }
+  if ($('pttLinha')) renderEntrada();
+}
 
 function renderEntrada() {
   document.querySelectorAll('[data-entrada]').forEach(b => b.classList.toggle('sel', (b.dataset.entrada === 'ptt') === modoPtt));
   $('pttLinha').hidden = !modoPtt;
   $('pttTecla').textContent = teclaPtt.nome;
-  $('pttDica').textContent = desktop
-    ? 'Por enquanto funciona com o Orbyt na frente (no jogo ainda não).'
-    : 'Funciona com o Orbyt aberto na frente.';
+  $('pttDica').textContent = !desktop ? 'No navegador funciona com o Orbyt aberto na frente. No app para Windows funciona até dentro do jogo.'
+    : !desktop.ptt ? 'Atualize o app pra funcionar dentro do jogo (por enquanto só com o Orbyt na frente).'
+    : 'Funciona em qualquer janela, até dentro do jogo.';
 }
 document.querySelectorAll('[data-entrada]').forEach(b => (b.onclick = () => {
   modoPtt = b.dataset.entrada === 'ptt';
@@ -2365,6 +2380,7 @@ document.querySelectorAll('[data-entrada]').forEach(b => (b.onclick = () => {
   pttApertado = false;
   renderEntrada();
   aplicarEstadoAudio();
+  sincronizarPttGlobal();
   toast(modoPtt ? `Apertar pra falar: segure ${teclaPtt.nome} pra falar.` : 'Detecção de voz: o mic fica aberto enquanto ligado.', 2600);
 }));
 $('pttTrocar').onclick = () => {
@@ -2377,7 +2393,7 @@ $('pttTrocar').onclick = () => {
     window.removeEventListener('mousedown', mouse, true);
     gravandoPtt = false;
     $('pttTecla').classList.remove('gravando');
-    if (nova) { teclaPtt = nova; guardado.salvar('teclaPtt', teclaPtt); toast('Tecla do apertar pra falar: ' + nova.nome, 2000); }
+    if (nova) { teclaPtt = nova; guardado.salvar('teclaPtt', teclaPtt); toast('Tecla do apertar pra falar: ' + nova.nome, 2000); sincronizarPttGlobal(); }
     renderEntrada();
     atualizarBotoes();
   };

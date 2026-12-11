@@ -10,6 +10,11 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 
+// Apertar pra falar dentro do jogo: precisa saber quando a tecla é SOLTA mesmo com
+// outra janela na frente (o atalho global do Electron só avisa o aperto).
+let uio = null;
+try { uio = require('uiohook-napi'); } catch (e) { console.warn('uiohook-napi indisponível:', e.message); }
+
 // Atualização automática pelas releases do GitHub (JoseOtavioSantin/Orbyt)
 let autoUpdater = null;
 try { ({ autoUpdater } = require('electron-updater')); } catch {}
@@ -189,6 +194,14 @@ function configurarSessao() {
   });
   janela?.webContents.on('did-start-navigation', (_e, _url, _inPlace, principal) => { if (principal) emChamada = false; });
 
+  // apertar pra falar: o site manda a tecla (ou null pra desligar); responde se ficou global
+  ipcMain.handle('orbyt:ptt', (e, cfg) => {
+    if (!janela || e.sender !== janela.webContents) return false;
+    return uio ? definirPtt(cfg) : false;
+  });
+  janela?.webContents.on('did-start-navigation', (_e, _url, _inPlace, principal) => { if (principal && uio) definirPtt(null); });
+  configurarPttHook();
+
   ipcMain.on('orbyt:tela-parou', e => { if (janela && e.sender === janela.webContents) pararCursor(); });
 
   ipcMain.on('orbyt:tela-escolhida', (e, escolha) => {
@@ -226,6 +239,61 @@ function seguirCursor(displayId) {
 function pararCursor() {
   if (timerCursor) clearInterval(timerCursor);
   timerCursor = null;
+}
+
+/* ---------- Apertar pra falar global ----------
+   O hook só roda enquanto o site pede (apertar pra falar ligado E numa call) e só
+   olha a tecla escolhida: pro site vai apenas "apertou"/"soltou", nada do que é digitado. */
+let ptt = null;          // { tecla: keycode } ou { mouse: botão do uiohook }
+let pttHookLigado = false;
+let pttApertado = false;
+
+// KeyboardEvent.code do navegador → keycode do uiohook
+function teclaUiohook(code) {
+  const K = uio?.UiohookKey;
+  if (!K || typeof code !== 'string') return null;
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(code))) return K[m[1]] ?? null;
+  if ((m = /^Digit(\d)$/.exec(code))) return K[m[1]] ?? null;
+  if ((m = /^Numpad(\d)$/.exec(code))) return K['Numpad' + m[1]] ?? null;
+  if (/^F\d{1,2}$/.test(code)) return K[code] ?? null;
+  const nomes = {
+    ShiftLeft: 'Shift', ShiftRight: 'ShiftRight', ControlLeft: 'Ctrl', ControlRight: 'CtrlRight',
+    AltLeft: 'Alt', AltRight: 'AltRight', MetaLeft: 'Meta', MetaRight: 'MetaRight',
+    NumpadMultiply: 'NumpadMultiply', NumpadAdd: 'NumpadAdd', NumpadSubtract: 'NumpadSubtract',
+    NumpadDecimal: 'NumpadDecimal', NumpadDivide: 'NumpadDivide', NumpadEnter: 'NumpadEnter',
+  };
+  const nome = nomes[code] || code; // Space, CapsLock, Tab, Backquote, Insert, Home, ArrowUp, ...
+  return Object.prototype.hasOwnProperty.call(K, nome) ? K[nome] : null;
+}
+
+function pttEnviar(apertado) {
+  if (apertado === pttApertado) return;
+  pttApertado = apertado;
+  janela?.webContents.send('orbyt:ptt-tecla', apertado);
+}
+function configurarPttHook() {
+  if (!uio) return;
+  uio.uIOhook.on('keydown', e => { if (ptt?.tecla != null && e.keycode === ptt.tecla) pttEnviar(true); });
+  uio.uIOhook.on('keyup', e => { if (ptt?.tecla != null && e.keycode === ptt.tecla) pttEnviar(false); });
+  uio.uIOhook.on('mousedown', e => { if (ptt?.mouse != null && e.button === ptt.mouse) pttEnviar(true); });
+  uio.uIOhook.on('mouseup', e => { if (ptt?.mouse != null && e.button === ptt.mouse) pttEnviar(false); });
+}
+function definirPtt(cfg) {
+  let novo = null;
+  if (cfg && typeof cfg.code === 'string') {
+    const m = /^Mouse(\d)$/.exec(cfg.code);
+    // navegador: 3 = voltar, 4 = avançar · uiohook: 4 e 5
+    if (m) novo = +m[1] >= 3 ? { mouse: +m[1] + 1 } : null;
+    else { const t = teclaUiohook(cfg.code); novo = t != null ? { tecla: t } : null; }
+  }
+  ptt = novo;
+  pttEnviar(false);
+  try {
+    if (ptt && !pttHookLigado) { uio.uIOhook.start(); pttHookLigado = true; }
+    else if (!ptt && pttHookLigado) { uio.uIOhook.stop(); pttHookLigado = false; }
+  } catch (e) { console.warn('ptt hook', e); return false; }
+  return !!ptt;
 }
 
 // Bolinha vermelha (16x16) pro ícone da barra de tarefas
@@ -309,5 +377,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => { saindo = true; });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  try { if (pttHookLigado) uio.uIOhook.stop(); } catch {}
+});
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
