@@ -161,6 +161,23 @@ function configurarSessao() {
   // clicar numa notificação traz o app pra frente
   ipcMain.on('orbyt:mostrar', e => { if (janela && e.sender === janela.webContents) mostrar(); });
   ipcMain.handle('orbyt:estado-atualizacao', () => (atualizacaoPronta ? { estado: 'pronta', versao: atualizacaoPronta } : null));
+  // botão "Procurar atualização": procura agora e, se tiver versão nova, já começa a baixar
+  ipcMain.handle('orbyt:procurar-atualizacao', async e => {
+    if (!janela || e.sender !== janela.webContents) return null;
+    if (atualizacaoPronta) return { estado: 'pronta', versao: atualizacaoPronta };
+    if (!autoUpdater || !app.isPackaged) return { estado: 'erro', msg: 'Atualização automática indisponível nesta instalação.' };
+    try {
+      const r = await autoUpdater.checkForUpdates();
+      const nova = r?.updateInfo?.version;
+      if (atualizacaoPronta) return { estado: 'pronta', versao: atualizacaoPronta };
+      return nova && r.isUpdateAvailable !== false && nova !== app.getVersion()
+        ? { estado: 'baixando', versao: nova, pct: 0 }
+        : { estado: 'em-dia', versao: app.getVersion() };
+    } catch (err) {
+      registroAtualizacao('procurar falhou: ' + err.message);
+      return { estado: 'erro', msg: err.message };
+    }
+  });
   ipcMain.on('orbyt:instalar-atualizacao', e => {
     if (!janela || e.sender !== janela.webContents || !atualizacaoPronta || !autoUpdater) return;
     saindo = true;
@@ -239,6 +256,9 @@ function configurarAtualizacao() {
     atualizacaoPronta = info.version;
     janela?.webContents.send('orbyt:atualizacao', { estado: 'pronta', versao: info.version });
     bandeja?.setContextMenu(menuBandeja());
+  });
+  autoUpdater.on('download-progress', p => {
+    janela?.webContents.send('orbyt:atualizacao', { estado: 'baixando', pct: Math.round(p.percent || 0) });
   });
   autoUpdater.on('error', e => registroAtualizacao('erro: ' + (e?.message || e)));
   const checar = () => autoUpdater.checkForUpdates().catch(e => registroAtualizacao('falhou: ' + e.message));

@@ -23,5 +23,6 @@ contextBridge.exposeInMainWorld('orbytDesktop', {
   // Atualização automática
   aoAtualizacao: fn => ipcRenderer.on('orbyt:atualizacao', (_e, info) => fn(info)),
   estadoAtualizacao: () => ipcRenderer.invoke('orbyt:estado-atualizacao'),
+  procurarAtualizacao: () => ipcRenderer.invoke('orbyt:procurar-atualizacao'),
   instalarAtualizacao: () => ipcRenderer.send('orbyt:instalar-atualizacao'),
 });

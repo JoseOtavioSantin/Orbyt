@@ -2106,8 +2106,19 @@ desktop?.aoCursor?.(pos => {
 });
 
 /* ---------- atualização automática do app (Orbyt 1.1+) ---------- */
+// fase da atualização mostrada no canal "atualizações":
+// null | procurando | baixando | pronta | em-dia | erro
+let estadoAtt = { fase: null };
+
 function mostrarAtualizacao(info) {
-  if (!info || info.estado !== 'pronta') return;
+  if (!info) return;
+  if (info.estado === 'baixando') {
+    estadoAtt = { ...estadoAtt, fase: 'baixando', pct: info.pct ?? estadoAtt.pct ?? 0 };
+    return renderPainelVersao();
+  }
+  if (info.estado !== 'pronta') return;
+  estadoAtt = { fase: 'pronta', versao: info.versao };
+  renderPainelVersao();
   $('aaTitulo').textContent = `Nova versão do Orbyt pronta (${info.versao})`;
   $('aaSub').textContent = vozId ? 'Você está numa call: dá pra atualizar depois, ao sair do Orbyt.' : 'Reinicie pra atualizar. Leva uns segundos.';
   $('avisoAtualizacao').hidden = false;
@@ -2115,13 +2126,97 @@ function mostrarAtualizacao(info) {
 if (desktop?.aoAtualizacao) {
   desktop.aoAtualizacao(mostrarAtualizacao);
   desktop.estadoAtualizacao?.().then(mostrarAtualizacao).catch(() => {});
-  $('aaInstalar').onclick = async () => {
-    if (vozId && !(await confirmar('Reiniciar agora?', 'Você vai sair da call por alguns segundos enquanto o Orbyt atualiza.', 'Reiniciar'))) return;
-    $('aaInstalar').disabled = true;
-    $('aaInstalar').textContent = 'Reiniciando…';
-    desktop.instalarAtualizacao();
-  };
+  $('aaInstalar').onclick = reiniciarEAtualizar;
   $('aaFechar').onclick = () => { $('avisoAtualizacao').hidden = true; toast('Tudo bem: a atualização entra quando você sair do Orbyt.', 3500); };
+}
+
+async function reiniciarEAtualizar() {
+  if (vozId && !(await confirmar('Reiniciar agora?', 'Você vai sair da call por alguns segundos enquanto o Orbyt atualiza.', 'Reiniciar'))) return;
+  for (const b of [$('aaInstalar'), $('nvAcao')]) if (b) { b.disabled = true; b.textContent = 'Reiniciando…'; }
+  desktop.instalarAtualizacao();
+}
+
+// "1.10.0" > "1.9.2"
+const versaoMaior = (a, b) => {
+  const pa = String(a).replace(/^v/, '').split('.').map(Number), pb = String(b).replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
+};
+const LINK_INSTALADOR = 'https://github.com/JoseOtavioSantin/Orbyt/releases/latest/download/Orbyt-Setup.exe';
+
+// Painel no topo do canal "atualizações": sua versão, a última e o botão de atualizar
+function renderPainelVersao() {
+  const caixa = $('novVersao');
+  if (!caixa) return;
+  const atual = versaoApp();
+  const ultima = novidades?.lista?.[0]?.tag?.replace(/^v/, '') || null;
+  const podeProcurar = !!desktop?.procurarAtualizacao;
+  let titulo, sub, botao = null; // botao = { txt, acao, primario, link }
+
+  if (!desktop) {
+    titulo = 'Você está na versão web';
+    sub = 'No navegador o Orbyt já abre sempre na versão mais nova.' + (ultima ? ` O app para Windows está na v${ultima}.` : '');
+    botao = { txt: 'Baixar o app', link: LINK_INSTALADOR };
+  } else if (estadoAtt.fase === 'pronta') {
+    titulo = `A v${estadoAtt.versao} já foi baixada`;
+    sub = 'Reinicie pra terminar de atualizar. Leva uns segundos.';
+    botao = { txt: 'Reiniciar e atualizar', acao: reiniciarEAtualizar, primario: true };
+  } else if (estadoAtt.fase === 'baixando') {
+    titulo = `Baixando${estadoAtt.versao ? ' a v' + estadoAtt.versao : ' a versão nova'}…`;
+    sub = `${estadoAtt.pct || 0}% · quando terminar, aparece o botão pra reiniciar.`;
+  } else if (estadoAtt.fase === 'procurando') {
+    titulo = 'Procurando atualização…';
+    sub = 'Só um instante.';
+  } else if (!podeProcurar && atual && ultima && versaoMaior(ultima, atual)) {
+    // app antigo, sem o botão de procurar: baixa o instalador novo
+    titulo = `Tem versão nova: v${ultima}`;
+    sub = `Você está na v${atual}. Baixe e instale por cima, suas coisas continuam aqui.`;
+    botao = { txt: `Baixar v${ultima}`, link: LINK_INSTALADOR, primario: true };
+  } else {
+    const emDia = estadoAtt.fase === 'em-dia' || (atual && ultima && !versaoMaior(ultima, atual));
+    titulo = atual ? `Você está na v${atual}` : 'App para Windows';
+    sub = estadoAtt.fase === 'erro' ? 'Não deu pra procurar agora: ' + (estadoAtt.msg || 'erro desconhecido') + '. Tente de novo ou baixe o instalador.'
+      : emDia ? 'Essa é a versão mais nova. ✨'
+      : ultima ? `A última versão é a v${ultima}.` : 'Clique pra ver se tem versão nova.';
+    botao = podeProcurar
+      ? { txt: 'Procurar atualização', acao: procurarAtualizacaoAgora, primario: !emDia }
+      : emDia ? null : { txt: 'Baixar instalador', link: LINK_INSTALADOR };
+    if (estadoAtt.fase === 'erro' && podeProcurar) botao.txt = 'Tentar de novo';
+  }
+
+  caixa.innerHTML = '';
+  const ico = elem('span', 'nv-ic');
+  ico.innerHTML = ic(estadoAtt.fase === 'pronta' || estadoAtt.fase === 'baixando' ? 'download' : 'rotateCw', 20);
+  caixa.classList.toggle('girando', estadoAtt.fase === 'procurando');
+  const txt = elem('div', 'nv-txt');
+  txt.append(elem('b', '', titulo), elem('small', '', sub));
+  caixa.append(ico, txt);
+  if (estadoAtt.fase === 'baixando') {
+    const barra = elem('div', 'nv-barra');
+    barra.appendChild(elem('span')).style.width = (estadoAtt.pct || 0) + '%';
+    txt.appendChild(barra);
+  }
+  if (botao) {
+    const b = elem(botao.link ? 'a' : 'button', 'btn' + (botao.primario ? ' primario' : ''), botao.txt);
+    b.id = 'nvAcao';
+    if (botao.link) { b.href = botao.link; b.target = '_blank'; b.rel = 'noopener'; }
+    else b.onclick = botao.acao;
+    caixa.appendChild(b);
+  }
+}
+
+async function procurarAtualizacaoAgora() {
+  estadoAtt = { fase: 'procurando' };
+  renderPainelVersao();
+  let r;
+  try { r = await desktop.procurarAtualizacao(); } catch (e) { r = { estado: 'erro', msg: e.message }; }
+  // o aviso de "pronta" pode ter chegado enquanto esperava
+  if (estadoAtt.fase === 'pronta' && r?.estado !== 'pronta') return renderPainelVersao();
+  if (r?.estado === 'pronta') return mostrarAtualizacao(r);
+  if (r?.estado === 'baixando') estadoAtt = { fase: 'baixando', versao: r.versao, pct: estadoAtt.pct || 0 };
+  else if (r?.estado === 'em-dia') { estadoAtt = { fase: 'em-dia' }; toast('Você já está na versão mais nova.'); }
+  else estadoAtt = { fase: 'erro', msg: r?.msg };
+  renderPainelVersao();
 }
 
 if (desktop) {
@@ -3031,6 +3126,7 @@ async function abrirAtualizacoes() {
   mostrarView('atualizacoes');
   atualizarTopo();
   const caixa = $('novLista');
+  renderPainelVersao();
   if (!novidades) caixa.innerHTML = '<p class="nov-vazio">Carregando as novidades…</p>';
   else renderNovidades();
   await carregarNovidades();
@@ -3041,6 +3137,7 @@ async function abrirAtualizacoes() {
 }
 
 function renderNovidades() {
+  renderPainelVersao();
   const caixa = $('novLista');
   caixa.innerHTML = '';
   if (!novidades?.lista?.length) {
