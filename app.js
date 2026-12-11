@@ -126,6 +126,8 @@ const souDono = () => !!comunidade && comunidade.dono === eu?.id;
 let abaInicio = 'inicio';     // no Início: 'inicio' (boas-vindas) ou 'atualizacoes'
 let novidades = guardado.ler('novidadesCache', null);        // releases do GitHub { em, lista } (ver INÍCIO › ATUALIZAÇÕES)
 let buscandoNovidades = null;
+const digitandoAgora = new Map(); // "digitando…": user id → timeout que esconde
+let ultimoAvisoDigitando = 0;
 const meuMicLigado = () => !!micStream && !micMutado && !surdo;
 const pintarRange = r => r.style.setProperty('--p', r.value / r.max * 100 + '%');
 const iconeVolume = v => (v <= 0 ? 'volumeX' : v < .34 ? 'volume0' : v < .67 ? 'volume1' : 'volume2');
@@ -3482,6 +3484,10 @@ function fecharChat() {
   fecharMencoes();
   cacheMsgs.clear();
   reacoesMsg.clear();
+  digitandoAgora.forEach(t => clearTimeout(t));
+  digitandoAgora.clear();
+  ultimoAvisoDigitando = 0;
+  renderDigitando();
   fecharResultados('resMusica');
   if (canalChat) { sb.removeChannel(canalChat); canalChat = null; }
   chatCanalId = null;
@@ -3533,10 +3539,21 @@ function assinarChat(canalId) {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'mensagens', filter: `canal_id=eq.${canalId}` },
       async ({ new: msg }) => {
         if (chatCanalId !== canalId) return;
+        pararDeDigitar(msg.user_id); // mandou: some o "digitando…"
         await prepararMensagens([msg]);
         if (chatCanalId === canalId) adicionarMensagem(msg);
         if (lendoCanal(canalId)) marcarLido(canalId, msg.criado_em);
       })
+    .on('broadcast', { event: 'digitando' }, async ({ payload }) => {
+      const id = payload?.user;
+      if (chatCanalId !== canalId || typeof id !== 'string' || id === eu?.id) return;
+      if (payload.parou) return pararDeDigitar(id);
+      clearTimeout(digitandoAgora.get(id));
+      // quem digita avisa a cada 3 s: sem aviso por 6 s, parou
+      digitandoAgora.set(id, setTimeout(() => pararDeDigitar(id), 6000));
+      if (!perfis.has(id)) await garantirPerfis([id]);
+      renderDigitando();
+    })
     .on('broadcast', { event: 'apagou' }, ({ payload }) => {
       if (chatCanalId === canalId && payload?.id != null) removerMensagemDaTela(payload.id);
     })
@@ -3551,6 +3568,53 @@ function assinarChat(canalId) {
       mudarReacaoLocal(payload.id, payload.emoji, String(payload.user), !!payload.on);
     })
     .subscribe();
+}
+
+/* ---------- "Fulano está digitando…" ----------
+   Vai por broadcast no canal do chat (não grava nada no banco). Quem digita avisa no
+   máximo a cada 3 s; quem recebe esconde depois de 6 s sem aviso, ao chegar a mensagem
+   ou quando a pessoa apaga o texto. */
+
+function avisarDigitando() {
+  const txt = $('inputChat').value;
+  if (!canalChat || !eu) return;
+  if (!txt.trim()) {
+    if (ultimoAvisoDigitando) avisarParouDeDigitar();
+    return;
+  }
+  if (txt.startsWith('/')) return; // comando (/m, /v) não é conversa
+  const agora = Date.now();
+  if (agora - ultimoAvisoDigitando < 3000) return;
+  ultimoAvisoDigitando = agora;
+  canalChat.send({ type: 'broadcast', event: 'digitando', payload: { user: eu.id } });
+}
+function avisarParouDeDigitar() {
+  if (!ultimoAvisoDigitando) return;
+  ultimoAvisoDigitando = 0;
+  canalChat?.send({ type: 'broadcast', event: 'digitando', payload: { user: eu.id, parou: true } });
+}
+
+function pararDeDigitar(id) {
+  if (!digitandoAgora.has(id)) return;
+  clearTimeout(digitandoAgora.get(id));
+  digitandoAgora.delete(id);
+  renderDigitando();
+}
+
+function renderDigitando() {
+  const caixa = $('digitando');
+  const nomes = [...digitandoAgora.keys()].map(id => perfis.get(id)?.apelido).filter(Boolean);
+  caixa.innerHTML = '';
+  caixa.classList.toggle('vis', nomes.length > 0);
+  if (!nomes.length) return;
+  caixa.appendChild(elem('span', 'dig-pontos')).innerHTML = '<i></i><i></i><i></i>';
+  const t = elem('span', 'dig-txt');
+  const b = n => elem('b', '', n);
+  if (nomes.length === 1) t.append(b(nomes[0]), ' está digitando…');
+  else if (nomes.length === 2) t.append(b(nomes[0]), ' e ', b(nomes[1]), ' estão digitando…');
+  else if (nomes.length === 3) t.append(b(nomes[0]), ', ', b(nomes[1]), ' e ', b(nomes[2]), ' estão digitando…');
+  else t.append('Várias pessoas estão digitando…');
+  caixa.appendChild(t);
 }
 
 function adicionarMensagem(msg) {
@@ -3916,7 +3980,7 @@ function escolherMencao(i) {
   input.focus();
 }
 
-$('inputChat').addEventListener('input', () => { mencaoSel = 0; atualizarMencoes(); });
+$('inputChat').addEventListener('input', () => { mencaoSel = 0; atualizarMencoes(); avisarDigitando(); });
 $('inputChat').addEventListener('blur', () => setTimeout(fecharMencoes, 150));
 $('inputChat').addEventListener('keydown', e => {
   // navegação na lista de menções
@@ -3943,6 +4007,7 @@ $('formChat').onsubmit = async e => {
   e.preventDefault();
   const input = $('inputChat');
   const texto = input.value.trim();
+  if (texto && !texto.startsWith('/')) ultimoAvisoDigitando = 0; // a mensagem chegando já esconde o "digitando…"
   if ((!texto && !anexoPendente) || !comunidade || !chatCanalId || enviandoAnexo) return;
   // escolhendo uma das opções da busca de música
   if (/^[1-5]$/.test(texto) && resultadosAbertos.resMusica && !anexoPendente) {

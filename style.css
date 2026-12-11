@@ -457,6 +457,20 @@ html.desktop .baixar-app { display: none; } /* já está no app */
 .inicio-canal h3 { font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
 .inicio-canal p { color: var(--sub); margin-top: 4px; }
 .form-chat { display: flex; gap: 8px; padding: 8px 16px 18px; flex-shrink: 0; }
+/* "Fulano está digitando…" (fica no espaço embaixo da caixa de mensagem) */
+.digitando {
+  height: 0; position: relative; top: -18px; padding: 0 18px; display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--txt2); white-space: nowrap; overflow: visible; opacity: 0; transition: opacity .15s; pointer-events: none;
+}
+.digitando.vis { opacity: 1; }
+.digitando .dig-txt { overflow: hidden; text-overflow: ellipsis; line-height: 18px; height: 18px; display: block; }
+.digitando b { color: var(--txt); font-weight: 700; }
+.dig-pontos { display: inline-flex; gap: 3px; flex-shrink: 0; }
+.dig-pontos i { width: 5px; height: 5px; border-radius: 50%; background: var(--txt2); animation: dig-pula 1.2s infinite ease-in-out; }
+.dig-pontos i:nth-child(2) { animation-delay: .15s; }
+.dig-pontos i:nth-child(3) { animation-delay: .3s; }
+@keyframes dig-pula { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-3px); opacity: 1; } }
+.chat-lado .digitando { top: -14px; padding: 0 14px; }
 .form-chat input { background: var(--elev); border-color: var(--linha); padding: 13px 16px; border-radius: 10px; }
 .btn-enviar {
   border: 0; border-radius: 10px; width: 46px; flex-shrink: 0; background: var(--acc); color: #fff; cursor: pointer;
