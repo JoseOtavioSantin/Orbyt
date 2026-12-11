@@ -507,7 +507,19 @@
   <div class="pop-vol-marcas"><span>0%</span><span>100%</span><span>200%</span></div>
   <label class="pop-vol-check"><span>Silenciar</span><input type="checkbox" id="popVolMudo"></label>
   <button class="pop-vol-reset" id="popVolReset">Redefinir volume</button>
+  <button class="btn pop-vol-dm" id="popVolDm"><i data-ic="atSign" data-tam="16"></i> Mandar mensagem</button>
 </div>
+
+<!-- Nova mensagem direta -->
+<dialog id="dlgDm" class="modal dlg-dm">
+  <div class="dlg-dm-corpo">
+    <h3>Nova mensagem direta</h3>
+    <p class="sub">Converse em particular com alguém das suas comunidades.</p>
+    <input id="dmBusca" placeholder="Buscar pelo nome…" autocomplete="off" maxlength="40">
+    <div class="dm-lista" id="dmLista"></div>
+    <div class="modal-botoes"><button type="button" class="btn" id="dmFechar">Fechar</button></div>
+  </div>
+</dialog>
 
 <!-- Dica ao passar o mouse -->
 <div id="tip" class="tip" hidden></div>

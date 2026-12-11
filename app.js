@@ -122,7 +122,7 @@ function elem(tag, classe, texto) {
 const hora = iso => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const qualidadeAtual = () => QUALIDADES[$('selQualidade').value];
 const canalDe = id => canais.find(c => c.id === id);
-const souDono = () => !!comunidade && comunidade.dono === eu?.id;
+const souDono = () => !!comunidade && !comunidade.dm && comunidade.dono === eu?.id;
 let abaInicio = 'inicio';     // no Início: 'inicio' (boas-vindas) ou 'atualizacoes'
 let novidades = guardado.ler('novidadesCache', null);        // releases do GitHub { em, lista } (ver INÍCIO › ATUALIZAÇÕES)
 let buscandoNovidades = null;
@@ -134,6 +134,9 @@ let modoPtt = guardado.ler('modoPtt', false);
 let teclaPtt = guardado.ler('teclaPtt', { code: 'KeyV', nome: 'V' });
 let pttApertado = false;
 let pttEmCall = false;
+// mensagens diretas: salas com dm = true (ver MENSAGENS DIRETAS)
+let dms = [];                 // [{ sala, outro }]
+const dmDe = salaId => dms.find(d => d.sala.id === salaId);
 // "Jogando X" (ver JOGANDO AGORA)
 let jogoAtual = null;
 let mostrarJogo = guardado.ler('mostrarJogo', true);
@@ -644,13 +647,14 @@ async function carregarComunidades() {
   const { data, error } = await sb.from('salas').select('*').order('criado_em', { ascending: true });
   if (eu?.id !== meuId) return; // trocou de conta no meio
   // nunca deixa na tela a lista de outra conta
-  comunidades = error ? [] : data;
+  comunidades = error ? [] : data.filter(s => !s.dm);
   if (error) toast('Erro ao carregar comunidades: ' + error.message);
+  await carregarDms(error ? [] : data.filter(s => s.dm), meuId);
   renderRail();
 }
 
 function renderRail() {
-  limparNaoLidas(id => !comunidades.some(c => c.id === naoLidas.get(id).sala));
+  limparNaoLidas(id => { const s = naoLidas.get(id).sala; return !comunidades.some(c => c.id === s) && !dmDe(s); });
   const rail = $('railComs');
   rail.innerHTML = '';
   for (const s of comunidades) {
@@ -678,7 +682,18 @@ function renderRail() {
     b.onclick = () => { if (comunidade?.id !== s.id) abrirComunidade(s); fecharMenuMobile(); };
     rail.appendChild(b);
   }
-  $('btnInicio').classList.toggle('ativo', !comunidade);
+  $('btnInicio').classList.toggle('ativo', !comunidade || !!comunidade.dm);
+  marcarInicio();
+}
+
+// Botão Início: marquinha de não lido (DM nova ou versão nova) e contador das DMs
+function marcarInicio() {
+  const b = $('btnInicio');
+  const qtd = dms.reduce((n, d) => n + naoLidasDaCom(d.sala.id), 0);
+  b.classList.toggle('nao-lida', !!qtd || (novidadeNova() && abaInicio !== 'atualizacoes'));
+  b.querySelector('.rail-qtd')?.remove();
+  if (qtd) b.appendChild(elem('span', 'rail-qtd', qtd > 99 ? '99+' : String(qtd)));
+  b.dataset.tip = qtd ? `Início · ${qtd} ${qtd === 1 ? 'mensagem direta nova' : 'mensagens diretas novas'}` : 'Início';
 }
 
 async function telaInicio() {
@@ -899,10 +914,10 @@ async function abrirComunidade(s, canalId) {
   if (comunidade?.id !== s.id) {
     await sairDaComunidade();
     comunidade = s;
-    guardado.salvar('ultimaCom', s.id);
-    history.replaceState(null, '', '?sala=' + s.codigo);
-    $('painelInicio').hidden = true;
-    $('painelCom').hidden = false;
+    if (s.dm) history.replaceState(null, '', location.pathname);
+    else { guardado.salvar('ultimaCom', s.id); history.replaceState(null, '', '?sala=' + s.codigo); }
+    $('painelInicio').hidden = !s.dm;
+    $('painelCom').hidden = !!s.dm;
     $('comNome').textContent = s.nome;
     $('comCodigo').textContent = s.codigo;
     renderRail();
@@ -1001,6 +1016,14 @@ function mostrarView(nome) {
 
 function atualizarTopo() {
   const c = canalDe(vistoId);
+  if (comunidade?.dm) {
+    const p = perfis.get(dmDe(comunidade.id)?.outro);
+    $('topoIcone').innerHTML = ic('atSign', 20);
+    $('topoTitulo').textContent = p?.apelido || 'Mensagem direta';
+    $('topoDesc').textContent = 'Mensagem direta';
+    $('btnChatToggle').hidden = true;
+    return;
+  }
   if (!comunidade && abaInicio === 'atualizacoes') {
     $('topoIcone').innerHTML = ic('bell', 20);
     $('topoTitulo').textContent = 'atualizações';
@@ -2862,6 +2885,7 @@ function abrirVolume(ancora, id) {
     renderParticipantes();
   };
   $('popVolReset').onclick = () => { r.value = 100; r.oninput(); };
+  $('popVolDm').onclick = () => abrirDm(id);
   posicionar($('popVol'), ancora);
 }
 
@@ -3247,7 +3271,7 @@ async function carregarNovidades(forcar = false) {
 }
 
 function marcarNovidades() {
-  $('btnInicio').classList.toggle('nao-lida', novidadeNova() && abaInicio !== 'atualizacoes');
+  marcarInicio();
   renderListaInicio();
 }
 
@@ -3264,7 +3288,102 @@ function renderListaInicio() {
   b.onclick = () => { abrirAtualizacoes(); fecharMenuMobile(); };
   item.appendChild(b);
   lista.appendChild(item);
+
+  // mensagens diretas
+  const cab = elem('div', 'dm-cab');
+  cab.append(elem('span', '', 'Mensagens diretas'));
+  const novo = elem('button', 'mini-btn');
+  novo.innerHTML = ic('plus', 16);
+  novo.dataset.tip = 'Nova mensagem direta';
+  novo.onclick = abrirNovaDm;
+  cab.appendChild(novo);
+  lista.appendChild(cab);
+  if (!dms.length) {
+    lista.appendChild(elem('p', 'dm-vazio', 'Clique no nome de alguém no chat ou no + pra mandar uma mensagem direta.'));
+    return;
+  }
+  const ultima = guardado.ler('dmUltima', {});
+  const ordem = [...dms].sort((a, b) => (ultima[b.sala.id] || Date.parse(b.sala.criado_em) || 0) - (ultima[a.sala.id] || Date.parse(a.sala.criado_em) || 0));
+  for (const d of ordem) {
+    const p = perfis.get(d.outro) || { apelido: '…', cor: '#555' };
+    const qtd = naoLidasDaCom(d.sala.id);
+    const ativo = comunidade?.id === d.sala.id;
+    const it = elem('div', 'canal dm-item' + (ativo ? ' ativo' : '') + (qtd && !ativo ? ' nao-lida' : ''));
+    const bt = elem('button', 'canal-btn');
+    bt.append(criarAvatar(d.outro, p.apelido, p.cor, 24), elem('span', 'nome', p.apelido));
+    if (qtd && !ativo) bt.appendChild(elem('span', 'canal-mencao', qtd > 99 ? '99+' : String(qtd)));
+    bt.onclick = () => { abrirComunidade(d.sala); fecharMenuMobile(); };
+    it.appendChild(bt);
+    lista.appendChild(it);
+  }
 }
+
+/* =====================================================================
+   MENSAGENS DIRETAS
+   Uma DM é uma sala escondida (dm = true) só com as duas pessoas e um canal de
+   texto: usa todo o chat (imagens, reações, respostas, digitando…) e as mesmas
+   regras de acesso do banco. Abrir/criar é pela função abrir_dm (v10).
+   ===================================================================== */
+async function carregarDms(salas, meuId) {
+  if (!salas.length) { dms = []; return; }
+  const { data } = await sb.from('salas_membros').select('sala_id, user_id').in('sala_id', salas.map(s => s.id));
+  if (eu?.id !== meuId) return;
+  dms = salas.map(sala => ({ sala, outro: data?.find(m => m.sala_id === sala.id && m.user_id !== meuId)?.user_id }))
+    .filter(d => d.outro);
+  await garantirPerfis(dms.map(d => d.outro));
+}
+
+async function abrirDm(userId) {
+  if (!eu || !userId || userId === eu.id) return;
+  fecharFlutuantes();
+  const jaTem = dms.find(d => d.outro === userId);
+  if (jaTem) return abrirComunidade(jaTem.sala);
+  const { data, error } = await sb.rpc('abrir_dm', { p_outro: userId });
+  if (error) {
+    return toast(/abrir_dm|function/i.test(error.message) && !/comunidade/.test(error.message)
+      ? 'Falta atualizar o banco: rode o arquivo atualizacao-v10.sql no Supabase.'
+      : error.message, 6000);
+  }
+  await carregarComunidades();
+  const d = dmDe(data?.sala?.id);
+  if (d) abrirComunidade(d.sala, data.canal);
+}
+
+// janela "Nova mensagem direta": gente das suas comunidades
+async function abrirNovaDm() {
+  const dlg = $('dlgDm'), busca = $('dmBusca'), lista = $('dmLista');
+  busca.value = '';
+  lista.innerHTML = '<p class="dm-vazio">Carregando…</p>';
+  dlg.showModal();
+  busca.focus();
+  let pessoas = [];
+  if (comunidades.length) {
+    const { data } = await sb.from('salas_membros').select('user_id').in('sala_id', comunidades.map(c => c.id));
+    const ids = [...new Set((data || []).map(m => m.user_id))].filter(id => id !== eu.id);
+    await garantirPerfis(ids);
+    pessoas = ids.map(id => [id, perfis.get(id)]).filter(([, p]) => p).sort((a, b) => a[1].apelido.localeCompare(b[1].apelido, 'pt-BR'));
+  }
+  const render = () => {
+    const q = busca.value.trim().toLowerCase();
+    lista.innerHTML = '';
+    const achados = pessoas.filter(([, p]) => !q || p.apelido.toLowerCase().includes(q));
+    if (!achados.length) {
+      lista.appendChild(elem('p', 'dm-vazio', pessoas.length ? 'Ninguém com esse nome.' : 'Entre numa comunidade pra conversar com a galera dela.'));
+      return;
+    }
+    for (const [id, p] of achados) {
+      const b = elem('button', 'dm-pessoa');
+      b.type = 'button';
+      b.append(criarAvatar(id, p.apelido, p.cor, 32), elem('span', '', p.apelido));
+      b.onclick = () => { dlg.close(); abrirDm(id); };
+      lista.appendChild(b);
+    }
+  };
+  busca.oninput = render;
+  busca.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); lista.querySelector('.dm-pessoa')?.click(); } };
+  render();
+}
+$('dmFechar').onclick = () => $('dlgDm').close();
 
 async function abrirAtualizacoes() {
   if (comunidade) await telaInicio();
@@ -3505,7 +3624,13 @@ function atualizarNaoLidas(redesenhar = true) {
 
 async function chegouMensagem(msg) {
   if (!eu || !msg?.canal_id) return;
+  if (dmDe(msg.sala_id)) { const u = guardado.ler('dmUltima', {}); u[msg.sala_id] = Date.now(); guardado.salvar('dmUltima', u); }
   if (msg.user_id === eu.id) return;
+  // conversa nova que ainda não estava na lista (alguém acabou de abrir uma DM comigo)
+  if (!comunidades.some(c => c.id === msg.sala_id) && !dmDe(msg.sala_id)) {
+    await carregarComunidades();
+    const u = guardado.ler('dmUltima', {}); u[msg.sala_id] = Date.now(); guardado.salvar('dmUltima', u);
+  }
   if (lendoCanal(msg.canal_id)) return marcarLido(msg.canal_id, msg.criado_em);
   if (ehRegistroCall(msg)) return;
   const v = naoLidas.get(msg.canal_id) || { sala: msg.sala_id, n: 0 };
@@ -3520,18 +3645,19 @@ let ultimoSom = 0;
 async function avisar(msg) {
   if (avisoCfg.som && performance.now() - ultimoSom > 1500) { ultimoSom = performance.now(); bip('msg'); }
   // com a janela aberta e na frente, só o som e o negrito (igual ao Discord)
-  const mencao = mencionaEu(msg.texto);
+  const dm = !!dmDe(msg.sala_id);
+  const mencao = mencionaEu(msg.texto) || dm; // DM conta como menção
   // menção avisa mesmo com o Orbyt na frente (se não estiver lendo aquele canal)
   if (!avisoCfg.notificar || (janelaAtiva() && !mencao) || !('Notification' in window) || Notification.permission !== 'granted') return;
   await garantirPerfis([msg.user_id, ...idsMencionados(msg.texto)]);
   const p = perfis.get(msg.user_id) || { apelido: 'Alguém' };
   const com = comunidades.find(c => c.id === msg.sala_id);
-  const c = await infoDoCanal(msg.canal_id, msg.sala_id);
+  const c = dm ? null : await infoDoCanal(msg.canal_id, msg.sala_id);
   const onde = c ? (c.tipo === 'voz' ? c.nome : '#' + c.nome) : '';
   const corpo = textoPlano(msg.texto).trim() || (msg.anexo_url ? '📷 Imagem' : 'Mensagem nova');
   try {
-    const n = new Notification(`${p.apelido}${mencao ? ' mencionou você' : ''}${onde ? ' em ' + onde : ''}`, {
-      body: (com ? com.nome + ' · ' : '') + (corpo.length > 160 ? corpo.slice(0, 157) + '…' : corpo),
+    const n = new Notification(dm ? p.apelido : `${p.apelido}${mencao ? ' mencionou você' : ''}${onde ? ' em ' + onde : ''}`, {
+      body: (dm ? 'Mensagem direta · ' : com ? com.nome + ' · ' : '') + (corpo.length > 160 ? corpo.slice(0, 157) + '…' : corpo),
       icon: fotoValida(p.foto) ? p.foto : 'assets/logo.svg',
       tag: 'canal-' + msg.canal_id, // várias do mesmo canal viram uma só
       silent: true,                  // o som é o nosso
@@ -3553,8 +3679,9 @@ async function irParaMensagem(salaId, canalId) {
   fecharConfig();
   desktop?.mostrar?.();
   window.focus();
-  const s = comunidades.find(c => c.id === salaId);
+  const s = comunidades.find(c => c.id === salaId) || dmDe(salaId)?.sala;
   if (!s) return;
+  if (s.dm) return abrirComunidade(s, canalId);
   const c = await infoDoCanal(canalId, salaId);
   // chat de um canal de voz em que não estou: só abre a comunidade (clicar no canal entraria na call)
   if (c?.tipo === 'voz' && vozId !== canalId) return abrirComunidade(s);
@@ -3645,8 +3772,9 @@ async function garantirPerfis(ids) {
 
 async function abrirChat(c) {
   const voz = c.tipo === 'voz';
-  $('inputChat').placeholder = voz ? `Conversar em ${c.nome}` : `Conversar em #${c.nome}`;
-  $('chatTitulo').textContent = voz ? `Chat de ${c.nome}` : '#' + c.nome;
+  const dmCom = comunidade?.dm ? perfis.get(dmDe(comunidade.id)?.outro)?.apelido || 'Mensagem direta' : null;
+  $('inputChat').placeholder = dmCom ? `Conversar com @${dmCom}` : voz ? `Conversar em ${c.nome}` : `Conversar em #${c.nome}`;
+  $('chatTitulo').textContent = dmCom ? '@' + dmCom : voz ? `Chat de ${c.nome}` : '#' + c.nome;
   if (chatCanalId === c.id) return;
   fecharChat();
   chatCanalId = c.id;
@@ -3700,8 +3828,9 @@ async function carregarMensagens(c) {
     const icg = elem('div', 'ic-grande');
     icg.innerHTML = ic(c.tipo === 'voz' ? 'chat' : 'hash', 28);
     ini.append(icg,
-      elem('h3', '', c.tipo === 'voz' ? `Chat de ${c.nome}` : `Boas-vindas a #${c.nome}!`),
-      elem('p', '', c.tipo === 'voz' ? 'Mensagens pra quem está na chamada. Ficam salvas aqui.' : 'Este é o começo do canal.'));
+      elem('h3', '', comunidade?.dm ? '@' + (perfis.get(dmDe(comunidade.id)?.outro)?.apelido || 'Mensagem direta') : c.tipo === 'voz' ? `Chat de ${c.nome}` : `Boas-vindas a #${c.nome}!`),
+      elem('p', '', comunidade?.dm ? 'Começo da conversa de vocês. Só vocês dois veem estas mensagens.' : c.tipo === 'voz' ? 'Mensagens pra quem está na chamada. Ficam salvas aqui.' : 'Este é o começo do canal.'));
+    if (comunidade?.dm) icg.innerHTML = ic('atSign', 28);
     $('mensagens').appendChild(ini);
   }
   data.reverse().forEach(adicionarMensagem);
@@ -3820,6 +3949,11 @@ function adicionarMensagem(msg) {
   const nome = elem('span', '', p.apelido);
   nome.style.color = p.cor;
   nome.dataset.nomeUser = msg.user_id;
+  if (msg.user_id !== eu?.id && !comunidade?.dm) {
+    nome.classList.add('autor-link');
+    nome.title = 'Mandar mensagem direta';
+    nome.onclick = () => abrirDm(msg.user_id);
+  }
   cab.append(nome, elem('span', 'hora', hora(msg.criado_em)));
   if (msg.responde_a) corpo.appendChild(criarCitacao(msg.responde_a));
   corpo.appendChild(cab);
@@ -4185,6 +4319,7 @@ $('formChat').onsubmit = async e => {
   const input = $('inputChat');
   const texto = input.value.trim();
   if (texto && !texto.startsWith('/')) ultimoAvisoDigitando = 0; // a mensagem chegando já esconde o "digitando…"
+  if (comunidade?.dm) { const u = guardado.ler('dmUltima', {}); u[comunidade.id] = Date.now(); guardado.salvar('dmUltima', u); renderListaInicio(); }
   if ((!texto && !anexoPendente) || !comunidade || !chatCanalId || enviandoAnexo) return;
   // escolhendo uma das opções da busca de música
   if (/^[1-5]$/.test(texto) && resultadosAbertos.resMusica && !anexoPendente) {
