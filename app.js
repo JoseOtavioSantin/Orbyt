@@ -1609,10 +1609,12 @@ $('selQualidade').onchange = async () => {
    O estado vai por broadcast pra quem está no mesmo canal de voz; quem entra depois
    pede o estado ("musica?") e quem já está na call responde.
    ===================================================================== */
-const musicaVazia = () => ({ fila: [], tocando: false, pos: 0, v: 0, autor: '' });
+const musicaVazia = () => ({ fila: [], tocando: false, pos: 0, v: 0, autor: '', telao: false });
 let musica = musicaVazia();
 let musicaRecebidaEm = performance.now();   // quando o "pos" do estado atual valia
 let ytPlayer = null, ytPronto = null, ytCarregado = null; // ytCarregado = id do item que está no player
+let ytLugar = null; // onde o player está: 'painel' (pequeno, na lateral) ou 'telao' (grande, no palco da call)
+const lugarDoPlayer = () => (musica.telao && vozId && musica.fila.length ? 'telao' : 'painel');
 let volumeMusica = guardado.ler('volMusica', 60);
 let musicaRecolhida = guardado.ler('musicaRecolhida', false);
 let arrastandoBarra = false;
@@ -1646,13 +1648,25 @@ function carregarYT() {
   return ytPronto;
 }
 
+function descartarPlayer() {
+  try { ytPlayer?.destroy(); } catch {}
+  ytPlayer = null;
+  ytCarregado = null;
+  ytLugar = null;
+  $('pmPlayerBox').innerHTML = '<div id="pmPlayer"></div><div class="pm-tampa"></div>';
+  const alvo = document.querySelector('#telas .tile.yt .yt-alvo');
+  if (alvo) alvo.innerHTML = '<div id="ytTelaoPlayer"></div>';
+}
+
 async function garantirPlayer() {
   if (ytPlayer) return ytPlayer;
   const YT = await carregarYT();
   if (ytPlayer) return ytPlayer;
-  $('pmPlayerBox').hidden = false;
+  const lugar = lugarDoPlayer() === 'telao' && $('ytTelaoPlayer') ? 'telao' : 'painel';
+  if (lugar === 'painel') $('pmPlayerBox').hidden = false;
+  ytLugar = lugar;
   await new Promise(pronto => {
-    ytPlayer = new YT.Player('pmPlayer', {
+    ytPlayer = new YT.Player(lugar === 'telao' ? 'ytTelaoPlayer' : 'pmPlayer', {
       width: '100%', height: '100%',
       playerVars: { autoplay: 0, controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3, origin: location.origin },
       events: {
@@ -1677,6 +1691,8 @@ async function garantirPlayer() {
 // Deixa o player igual ao estado combinado
 async function aplicarMusica() {
   renderMusica();
+  renderPalco(); // mostra ou tira o telão
+  if (ytPlayer && ytLugar !== lugarDoPlayer()) descartarPlayer();
   const item = musica.fila[0];
   if (!item) {
     ytCarregado = null;
@@ -1708,6 +1724,7 @@ function publicarMusica(mudar) {
   if (!vozId || !eu) return;
   const atual = { ...musica, pos: posMusica() };
   musica = { ...atual, ...mudar, v: musica.v + 1, autor: eu.id };
+  if (!musica.fila.length) musica.telao = false; // fila acabou: o telão fecha
   musicaRecebidaEm = performance.now();
   aplicarMusica();
   canalVoz?.send({ type: 'broadcast', event: 'musica', payload: { voz: vozId, estado: musica } });
@@ -1726,6 +1743,7 @@ function receberMusica(payload) {
       por: String(i.por || ''),
     })),
     tocando: !!e.tocando, pos: Math.max(0, +e.pos || 0), v: +e.v || 0, autor: String(e.autor || ''),
+    telao: !!e.telao,
   };
   musicaRecebidaEm = performance.now();
   // avisa quando alguém adiciona música
@@ -1758,12 +1776,8 @@ function pararMusica() {
   fecharResultados('resMusica');
   fecharResultados('pmResultados');
   musica = musicaVazia();
-  ytCarregado = null;
-  try { ytPlayer?.destroy(); } catch {}
-  ytPlayer = null;
-  const box = $('pmPlayerBox');
-  box.innerHTML = '<div id="pmPlayer"></div><div class="pm-tampa"></div>';
-  box.hidden = true;
+  descartarPlayer();
+  $('pmPlayerBox').hidden = true;
   renderMusica();
 }
 
@@ -1778,7 +1792,7 @@ function renderMusica() {
   const item = musica.fila[0];
   const proximas = musica.fila.slice(1);
   $('pmQtd').textContent = proximas.length ? `· ${proximas.length} na fila` : '';
-  $('pmPlayerBox').hidden = !item;
+  $('pmPlayerBox').hidden = !item || ytLugar === 'telao' || lugarDoPlayer() === 'telao';
   $('pmInfo').hidden = $('pmProgresso').hidden = $('pmControles').hidden = !item;
   if (item) {
     $('pmNome').textContent = item.titulo;
@@ -1806,6 +1820,14 @@ function renderMusica() {
 
 function renderControlesMusica() {
   $('pmPlay').innerHTML = ic(musica.tocando ? 'pause' : 'play', 16);
+  $('pmTelao').classList.toggle('ativo', !!musica.telao);
+  $('pmTelao').dataset.tip = musica.telao ? 'Tirar do telão (volta a ser só música)' : 'Ver o vídeo no telão (todo mundo da call)';
+  const t = document.querySelector('#telas .tile.yt');
+  if (t) {
+    const b = t.querySelector('[data-a="play"]');
+    b.innerHTML = ic(musica.tocando ? 'pause' : 'play', 16);
+    b.title = musica.tocando ? 'Pausar pra todo mundo' : 'Tocar pra todo mundo';
+  }
 }
 
 $('pmPlay').onclick = () => {
@@ -1815,6 +1837,10 @@ $('pmPlay').onclick = () => {
 $('pmPular').onclick = () => {
   if (!musica.fila.length) return;
   publicarMusica({ fila: musica.fila.slice(1), pos: 0, tocando: musica.fila.length > 1 });
+};
+$('pmTelao').onclick = () => {
+  if (!musica.fila.length) return;
+  publicarMusica({ telao: !musica.telao });
 };
 $('pmRecolher').onclick = () => {
   musicaRecolhida = !musicaRecolhida;
@@ -1838,7 +1864,7 @@ $('pmBarra').onchange = () => {
 };
 
 // Põe um vídeo na fila (se não tiver nada tocando, toca direto)
-async function adicionarMusica(video, meta = null) {
+async function adicionarMusica(video, meta = null, { telao = false } = {}) {
   if (!vozId) return toast('Entre num canal de voz pra tocar música na call.', 3500);
   if (musica.fila.length >= 100) return toast('A fila está cheia (100 músicas).');
   let d = meta;
@@ -1853,8 +1879,8 @@ async function adicionarMusica(video, meta = null) {
     canal: d?.canal || '', thumb: `https://i.ytimg.com/vi/${video}/mqdefault.jpg`, por: eu.id,
   };
   const vazia = !musica.fila.length;
-  publicarMusica(vazia ? { fila: [item], pos: 0, tocando: true } : { fila: [...musica.fila, item] });
-  toast((vazia ? 'Tocando agora: ' : `Na fila (#${musica.fila.length - 1}): `) + item.titulo, 2800);
+  publicarMusica({ ...(vazia ? { fila: [item], pos: 0, tocando: true } : { fila: [...musica.fila, item] }), ...(telao ? { telao: true } : {}) });
+  toast((vazia ? (telao ? 'No telão: ' : 'Tocando agora: ') : `Na fila (#${musica.fila.length - 1}): `) + item.titulo, 2800);
 }
 
 /* ---------- busca de música (/m no chat ou o campo do painel) ---------- */
@@ -1885,8 +1911,10 @@ function fecharResultados(caixa) {
 }
 
 // Busca e mostra 5 opções numeradas na caixa (só quem buscou vê)
-async function mostrarResultados(caixa, q) {
-  if (!vozId) return toast('Entre num canal de voz pra tocar música na call.', 3500);
+const buscaTelao = {}; // a busca aberta foi pelo /v (vai pro telão)
+async function mostrarResultados(caixa, q, { telao = false } = {}) {
+  if (!vozId) return toast('Entre num canal de voz pra tocar música ou vídeo na call.', 3500);
+  buscaTelao[caixa] = telao;
   const box = $(caixa);
   box.hidden = false;
   box.innerHTML = '';
@@ -1900,7 +1928,7 @@ async function mostrarResultados(caixa, q) {
   resultadosAbertos[caixa] = r.resultados;
   box.innerHTML = '';
   const topo = elem('div', 'rm-topo');
-  topo.innerHTML = ic('music', 14);
+  topo.innerHTML = ic(telao ? 'monitor' : 'music', 14);
   topo.append(elem('b', '', `"${q}"`), elem('span', 'rm-so-voce', 'só você vê isso'));
   const x = elem('button');
   x.type = 'button';
@@ -1930,7 +1958,7 @@ function escolherResultado(caixa, i) {
   const m = resultadosAbertos[caixa]?.[i];
   if (!m) return false;
   fecharResultados(caixa);
-  adicionarMusica(m.video, { titulo: m.titulo, canal: m.canal });
+  adicionarMusica(m.video, { titulo: m.titulo, canal: m.canal }, { telao: !!buscaTelao[caixa] });
   return true;
 }
 
@@ -2465,7 +2493,7 @@ function aplicarVolumes() {
     if (n) { el.muted = true; n.g.gain.value = alvo; }        // som sai pelo ganho (até 200%)
     else { el.muted = alvo === 0; el.volume = Math.min(1, alvo); }
   });
-  document.querySelectorAll('#telas .tile:not(.minha)').forEach(t => {
+  document.querySelectorAll('#telas .tile:not(.minha):not(.yt)').forEach(t => {
     const v = t.querySelector('video'), id = t.dataset.id;
     v.volume = Math.min(1, (volumesTela[id] ?? 1) * volumeGeral);
     v.muted = surdo || telasMudas.has(id);
@@ -2589,10 +2617,23 @@ function renderPalco() {
     if (s && s.getVideoTracks().length) desejados.set(id, { stream: s, nome: m.apelido, apelido: m.apelido, cor: m.cor });
   });
 
-  telas.querySelectorAll('.tile').forEach(el => !desejados.has(el.dataset.id) && el.remove());
+  const item = musica.fila[0];
+  if (vozId && musica.telao && item) desejados.set('yt', { yt: true, nome: item.titulo });
+
+  telas.querySelectorAll('.tile').forEach(el => {
+    if (desejados.has(el.dataset.id)) return;
+    if (el.dataset.id === 'yt' && ytLugar === 'telao') { try { ytPlayer?.destroy(); } catch {} ytPlayer = null; ytCarregado = null; ytLugar = null; }
+    el.remove();
+  });
 
   desejados.forEach((d, id) => {
     let el = telas.querySelector(`.tile[data-id="${id}"]`);
+    if (d.yt) {
+      if (!el) { el = criarTileYT(); telas.prepend(el); }
+      el.querySelector('.rotulo span').textContent = d.nome;
+      el.querySelector('.rotulo').title = d.nome;
+      return;
+    }
     if (!el) { el = criarTile(id, d); telas.appendChild(el); }
     const v = el.querySelector('video');
     if (v.srcObject !== d.stream) {
@@ -2709,6 +2750,33 @@ function criarTile(id, d) {
 
   v.ondblclick = () => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen?.());
   el.append(v, rot, acoes);
+  return el;
+}
+
+// O telão: o player do YouTube grande no palco, com os controles sincronizados do Orbyt
+function criarTileYT() {
+  const el = elem('div', 'tile yt');
+  el.dataset.id = 'yt';
+  const alvo = elem('div', 'yt-alvo');
+  alvo.innerHTML = '<div id="ytTelaoPlayer"></div>';
+  const tampa = elem('div', 'pm-tampa'); // clicar no vídeo não mexe no YouTube (desincronizaria)
+  tampa.ondblclick = () => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen?.());
+  const rot = elem('div', 'rotulo');
+  rot.innerHTML = ic('play', 14);
+  rot.appendChild(elem('span'));
+  const acoes = elem('div', 'acoes');
+  const botao = (a, icone, titulo, acao) => {
+    const b = document.createElement('button');
+    b.dataset.a = a; b.title = titulo; b.innerHTML = ic(icone, 16); b.onclick = acao;
+    acoes.appendChild(b);
+    return b;
+  };
+  botao('play', 'play', 'Tocar / pausar pra todo mundo', () => $('pmPlay').click());
+  botao('pular', 'skipForward', 'Pular pro próximo', () => $('pmPular').click());
+  botao('foco', 'expand', 'Destacar', () => { focoId = focoId === 'yt' ? null : 'yt'; renderPalco(); });
+  botao('full', 'fullscreen', 'Tela cheia', () => el.requestFullscreen?.());
+  botao('fechar', 'x', 'Tirar do telão', () => publicarMusica({ telao: false }));
+  el.append(alvo, tampa, rot, acoes);
   return el;
 }
 
@@ -3148,15 +3216,16 @@ $('formChat').onsubmit = async e => {
     escolherResultado('resMusica', +texto - 1);
     return;
   }
-  // /m nome da música (ou link) -> toca na call
-  const cmd = /^\/(m|musica|música|play|p)(\s+([\s\S]*))?$/i.exec(texto);
+  // /m nome da música (ou link) -> toca na call · /v nome do vídeo -> passa no telão
+  const cmd = /^\/(m|musica|música|play|p|v|video|vídeo|assistir)(\s+([\s\S]*))?$/i.exec(texto);
   if (cmd && !anexoPendente) {
+    const telao = /^(v|video|vídeo|assistir)$/i.test(cmd[1]);
     const q = (cmd[3] || '').trim();
-    if (!q) return toast('Use: /m nome da música (ou um link do YouTube).', 3500);
+    if (!q) return toast(telao ? 'Use: /v nome do vídeo (ou um link do YouTube).' : 'Use: /m nome da música (ou um link do YouTube).', 3500);
     input.value = '';
     const video = idDoYoutube(q);
-    if (video) { fecharResultados('resMusica'); return adicionarMusica(video); }
-    return mostrarResultados('resMusica', q);
+    if (video) { fecharResultados('resMusica'); return adicionarMusica(video, null, { telao }); }
+    return mostrarResultados('resMusica', q, { telao });
   }
   if (anexoPendente) return enviarComImagem(texto);
   input.value = '';
