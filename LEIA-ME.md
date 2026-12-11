@@ -55,7 +55,7 @@ cada pessoa toca o vídeo no próprio player do YouTube e o Orbyt mantém todos 
 O volume da música é só seu (e ensurdecer cala a música também).
 
 **Buscar pelo nome:** no chat, `/m nome da música` mostra 5 opções (só pra você); digite 1 a 5 e Enter
-ou clique. O campo do painel de música também aceita o nome. Pra isso funcionar, crie uma chave da
+ou clique. Pra isso funcionar, crie uma chave da
 **YouTube Data API v3** no Google Cloud e coloque na Vercel em *Settings > Environment Variables* com o nome
 `YOUTUBE_API_KEY` (depois faça um Redeploy). A cota grátis dá ~100 buscas novas por dia; links colados não gastam cota.
 

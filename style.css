@@ -293,9 +293,6 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .rm-dica { font-size: 11px; color: var(--sub); padding: 4px 2px 0; }
 .rm-carregando { font-size: 12.5px; color: var(--sub); padding: 8px 4px; }
 .chat-lado .res-musica { margin: 0 12px 8px; }
-.res-musica.compacto { margin: 0; padding: 6px; box-shadow: none; }
-.res-musica.compacto .rm-item img { width: 48px; height: 27px; }
-.res-musica.compacto .rm-topo .rm-so-voce, .res-musica.compacto .rm-dica { display: none; }
 
 /* ---------- música na call ---------- */
 .painel-musica { border-top: 1px solid var(--linha); background: #0f1115; padding: 8px 10px 10px; }
@@ -304,7 +301,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .pm-titulo-sec { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #c39bff; }
 .pm-fila-qtd { flex: 1; font-size: 11px; color: var(--sub); }
 .pm-recolher { width: 26px; height: 26px; }
-.painel-musica.recolhido .pm-player, .painel-musica.recolhido .pm-fila, .painel-musica.recolhido .pm-add { display: none !important; }
+.painel-musica.recolhido .pm-player, .painel-musica.recolhido .pm-fila { display: none !important; }
 .pm-corpo { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .pm-player { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #000; }
 .pm-player[hidden] { display: none; }
@@ -357,9 +354,6 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .pm-item button { border: 0; background: none; color: var(--sub); cursor: pointer; padding: 2px; border-radius: 4px; display: none; }
 .pm-item:hover button { display: grid; }
 .pm-item button:hover { color: var(--verm); }
-.pm-add { display: flex; gap: 6px; }
-.pm-add input { padding: 7px 10px; font-size: 12.5px; border-radius: 8px; }
-.pm-add .pm-btn { width: 34px; height: 34px; }
 
 .painel-voz { display: flex; align-items: center; gap: 2px; padding: 10px 8px 10px 12px; border-top: 1px solid var(--linha); background: #101216; }
 .pv-info { flex: 1; min-width: 0; }

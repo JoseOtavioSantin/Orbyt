@@ -1648,6 +1648,11 @@ function carregarYT() {
   return ytPronto;
 }
 
+// O YouTube liga legendas automáticas às vezes (idioma diferente do vídeo): desliga
+function semLegenda() {
+  try { ytPlayer?.unloadModule?.('captions'); ytPlayer?.unloadModule?.('cc'); } catch {}
+}
+
 function descartarPlayer() {
   try { ytPlayer?.destroy(); } catch {}
   ytPlayer = null;
@@ -1668,11 +1673,12 @@ async function garantirPlayer() {
   await new Promise(pronto => {
     ytPlayer = new YT.Player(lugar === 'telao' ? 'ytTelaoPlayer' : 'pmPlayer', {
       width: '100%', height: '100%',
-      playerVars: { autoplay: 0, controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3, origin: location.origin },
+      playerVars: { autoplay: 0, controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3, cc_load_policy: 0, hl: 'pt-BR', origin: location.origin },
       events: {
         onReady: () => pronto(),
         onStateChange: e => {
           if (e.data === YT.PlayerState.ENDED) musicaTerminou();
+          if (e.data === YT.PlayerState.PLAYING) semLegenda();
           renderControlesMusica();
         },
         onError: e => {
@@ -1774,7 +1780,6 @@ function musicaTerminou() {
 
 function pararMusica() {
   fecharResultados('resMusica');
-  fecharResultados('pmResultados');
   musica = musicaVazia();
   descartarPlayer();
   $('pmPlayerBox').hidden = true;
@@ -1916,7 +1921,7 @@ function buscarMusicas(q) {
   return buscas.get(chave);
 }
 
-const resultadosAbertos = { resMusica: null, pmResultados: null }; // caixa -> lista de resultados
+const resultadosAbertos = { resMusica: null }; // caixa -> lista de resultados
 
 function fecharResultados(caixa) {
   resultadosAbertos[caixa] = null;
@@ -1976,18 +1981,6 @@ function escolherResultado(caixa, i) {
   return true;
 }
 
-$('pmAdd').onsubmit = async e => {
-  e.preventDefault();
-  const campo = $('pmLink');
-  const texto = campo.value.trim();
-  if (!texto) return;
-  if (/^[1-5]$/.test(texto) && resultadosAbertos.pmResultados) { campo.value = ''; escolherResultado('pmResultados', +texto - 1); return; }
-  campo.value = '';
-  const video = idDoYoutube(texto);
-  if (video) { fecharResultados('pmResultados'); return adicionarMusica(video); }
-  mostrarResultados('pmResultados', texto);
-};
-$('pmLink').addEventListener('keydown', e => { if (e.key === 'Escape') fecharResultados('pmResultados'); });
 
 // a cada segundo: atualiza o tempo e corrige quem ficou fora de sincronia
 setInterval(() => {
