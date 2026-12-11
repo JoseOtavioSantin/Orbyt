@@ -200,10 +200,10 @@ function abrirMenu(ancora, itens, opcoes) {
   posicionar(m, ancora, opcoes);
 }
 
-function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) $(id).hidden = true; }
+function fecharFlutuantes() { for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao']) $(id).hidden = true; }
 document.addEventListener('mousedown', e => {
   if (e.target.closest('.modal')) return; // confirmação aberta por cima de um card
-  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard']) {
+  for (const id of ['menu', 'popVol', 'perfilCard', 'comCard', 'popReacao']) {
     const el = $(id);
     if (!el.hidden && !el.contains(e.target) && !e.target.closest('[data-abre="' + id + '"]')) el.hidden = true;
   }
@@ -2898,6 +2898,8 @@ function renderCanais() {
     const b = elem('button', 'canal-btn');
     b.innerHTML = ic(voz ? 'volume2' : 'hash', 18);
     b.append(elem('span', 'nome', c.nome));
+    const mencoes = naoLida ? naoLidas.get(c.id).mencoes : 0;
+    if (mencoes) { const q = elem('span', 'canal-mencao', String(mencoes)); q.title = mencoes === 1 ? '1 menção a você' : mencoes + ' menções a você'; b.appendChild(q); }
     b.onclick = () => selecionarCanal(c.id);
     if (voz) b.title = c.id === vozId ? 'Você está neste canal' : 'Entrar no canal de voz';
     item.appendChild(b);
@@ -2982,6 +2984,7 @@ async function iniciarAvisos() {
     if (new Date(m.criado_em).getTime() <= (lidas[m.canal_id] || 0)) continue;
     const v = naoLidas.get(m.canal_id) || { sala: m.sala_id, n: 0 };
     v.n++;
+    if (mencionaEu(m.texto)) v.mencoes = (v.mencoes || 0) + 1;
     naoLidas.set(m.canal_id, v);
   }
   atualizarNaoLidas();
@@ -3025,6 +3028,7 @@ async function chegouMensagem(msg) {
   if (ehRegistroCall(msg)) return;
   const v = naoLidas.get(msg.canal_id) || { sala: msg.sala_id, n: 0 };
   v.n++;
+  if (mencionaEu(msg.texto)) v.mencoes = (v.mencoes || 0) + 1;
   naoLidas.set(msg.canal_id, v);
   atualizarNaoLidas();
   avisar(msg);
@@ -3034,15 +3038,17 @@ let ultimoSom = 0;
 async function avisar(msg) {
   if (avisoCfg.som && performance.now() - ultimoSom > 1500) { ultimoSom = performance.now(); bip('msg'); }
   // com a janela aberta e na frente, só o som e o negrito (igual ao Discord)
-  if (!avisoCfg.notificar || janelaAtiva() || !('Notification' in window) || Notification.permission !== 'granted') return;
-  await garantirPerfis([msg.user_id]);
+  const mencao = mencionaEu(msg.texto);
+  // menção avisa mesmo com o Orbyt na frente (se não estiver lendo aquele canal)
+  if (!avisoCfg.notificar || (janelaAtiva() && !mencao) || !('Notification' in window) || Notification.permission !== 'granted') return;
+  await garantirPerfis([msg.user_id, ...idsMencionados(msg.texto)]);
   const p = perfis.get(msg.user_id) || { apelido: 'Alguém' };
   const com = comunidades.find(c => c.id === msg.sala_id);
   const c = await infoDoCanal(msg.canal_id, msg.sala_id);
   const onde = c ? (c.tipo === 'voz' ? c.nome : '#' + c.nome) : '';
-  const corpo = (msg.texto || '').trim() || (msg.anexo_url ? '📷 Imagem' : 'Mensagem nova');
+  const corpo = textoPlano(msg.texto).trim() || (msg.anexo_url ? '📷 Imagem' : 'Mensagem nova');
   try {
-    const n = new Notification(`${p.apelido}${onde ? ' em ' + onde : ''}`, {
+    const n = new Notification(`${p.apelido}${mencao ? ' mencionou você' : ''}${onde ? ' em ' + onde : ''}`, {
       body: (com ? com.nome + ' · ' : '') + (corpo.length > 160 ? corpo.slice(0, 157) + '…' : corpo),
       icon: fotoValida(p.foto) ? p.foto : 'assets/logo.svg',
       tag: 'canal-' + msg.canal_id, // várias do mesmo canal viram uma só
@@ -3135,6 +3141,10 @@ async function abrirChat(c) {
 
 function fecharChat() {
   tirarAnexo();
+  cancelarResposta();
+  fecharMencoes();
+  cacheMsgs.clear();
+  reacoesMsg.clear();
   fecharResultados('resMusica');
   if (canalChat) { sb.removeChannel(canalChat); canalChat = null; }
   chatCanalId = null;
@@ -3143,6 +3153,9 @@ function fecharChat() {
 }
 
 const CAMPOS_MSG = 'id, user_id, texto, criado_em';
+const CAMPOS_V8 = 'responde_a, editada_em';
+let temV8 = true; // banco com a atualizacao-v8.sql (responder, editar, reagir)
+const camposMsg = () => [CAMPOS_MSG, temAnexos && CAMPOS_ANEXO, temV8 && CAMPOS_V8].filter(Boolean).join(', ');
 const CAMPOS_ANEXO = 'anexo_url, anexo_nome, anexo_tipo, anexo_tamanho, anexo_largura, anexo_altura';
 let temAnexos = true;
 
@@ -3150,14 +3163,16 @@ async function carregarMensagens(c) {
   const LIMITE = 80;
   const buscar = campos => sb.from('mensagens').select(campos)
     .eq('canal_id', c.id).order('criado_em', { ascending: false }).limit(LIMITE);
-  let { data, error } = await buscar(temAnexos ? CAMPOS_MSG + ', ' + CAMPOS_ANEXO : CAMPOS_MSG);
-  if (error && temAnexos && /anexo/.test(error.message)) {
-    temAnexos = false; // banco sem a atualizacao-v6.sql
-    ({ data, error } = await buscar(CAMPOS_MSG));
+  let { data, error } = await buscar(camposMsg());
+  for (let i = 0; error && i < 2; i++) {
+    if (temV8 && /responde_a|editada_em/.test(error.message)) temV8 = false;     // banco sem a v8
+    else if (temAnexos && /anexo/.test(error.message)) temAnexos = false;         // banco sem a v6
+    else break;
+    ({ data, error } = await buscar(camposMsg()));
   }
   if (chatCanalId !== c.id) return;
   if (error) { toast('Erro ao carregar o chat: ' + error.message); return; }
-  await garantirPerfis(data.map(m => m.user_id));
+  await prepararMensagens(data);
   if (chatCanalId !== c.id) return;
   if (data.length < LIMITE) {
     // começo do histórico: mostra a "capa" do canal
@@ -3173,6 +3188,7 @@ async function carregarMensagens(c) {
   const m = $('mensagens');
   m.scrollTop = m.scrollHeight;
   marcarLido(c.id, data.length ? data[data.length - 1].criado_em : null);
+  carregarReacoes(data.map(x => x.id));
 }
 
 function assinarChat(canalId) {
@@ -3180,12 +3196,22 @@ function assinarChat(canalId) {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'mensagens', filter: `canal_id=eq.${canalId}` },
       async ({ new: msg }) => {
         if (chatCanalId !== canalId) return;
-        await garantirPerfis([msg.user_id]);
+        await prepararMensagens([msg]);
         if (chatCanalId === canalId) adicionarMensagem(msg);
         if (lendoCanal(canalId)) marcarLido(canalId, msg.criado_em);
       })
     .on('broadcast', { event: 'apagou' }, ({ payload }) => {
       if (chatCanalId === canalId && payload?.id != null) removerMensagemDaTela(payload.id);
+    })
+    .on('broadcast', { event: 'editou' }, async ({ payload }) => {
+      if (chatCanalId !== canalId || payload?.id == null || typeof payload.texto !== 'string') return;
+      if (!cacheMsgs.has(payload.id)) return;
+      await garantirPerfis(idsMencionados(payload.texto));
+      aplicarEdicao(payload.id, payload.texto.slice(0, 2000), payload.editada_em || new Date().toISOString());
+    })
+    .on('broadcast', { event: 'reagiu' }, ({ payload }) => {
+      if (chatCanalId !== canalId || !payload || typeof payload.emoji !== 'string' || !EMOJIS.includes(payload.emoji)) return;
+      mudarReacaoLocal(payload.id, payload.emoji, String(payload.user), !!payload.on);
     })
     .subscribe();
 }
@@ -3198,10 +3224,13 @@ function adicionarMensagem(msg) {
   const p = perfis.get(msg.user_id) || { apelido: '?', cor: '#555' };
   const quando = new Date(msg.criado_em).getTime();
   // Mensagens seguidas da mesma pessoa (até 5 min) ficam agrupadas
-  const continua = ultimaMsg && ultimaMsg.user === msg.user_id && quando - ultimaMsg.t < 5 * 60 * 1000;
+  // (uma resposta sempre mostra o cabeçalho)
+  const continua = !msg.responde_a && ultimaMsg && ultimaMsg.user === msg.user_id && quando - ultimaMsg.t < 5 * 60 * 1000;
   ultimaMsg = { user: msg.user_id, t: quando };
+  cacheMsgs.set(msg.id, msg);
 
-  const el = elem('div', 'mensagem' + (continua ? ' continua' : ''));
+  const el = elem('div', 'mensagem' + (continua ? ' continua' : '') + (msg.responde_a ? ' tem-resposta' : '')
+    + (msg.user_id !== eu?.id && mencionaEu(msg.texto) ? ' mencionou' : ''));
   el.dataset.msg = msg.id;
   el.dataset.user = msg.user_id;
   el.dataset.t = quando;
@@ -3214,21 +3243,32 @@ function adicionarMensagem(msg) {
   nome.style.color = p.cor;
   nome.dataset.nomeUser = msg.user_id;
   cab.append(nome, elem('span', 'hora', hora(msg.criado_em)));
+  if (msg.responde_a) corpo.appendChild(criarCitacao(msg.responde_a));
   corpo.appendChild(cab);
 
-  // apagar: a própria mensagem, ou qualquer uma se eu for o dono da comunidade
-  if (eu && (msg.user_id === eu.id || souDono())) {
+  // ações ao passar o mouse: reagir, responder, editar (a sua), apagar (a sua, ou qualquer uma se for o dono)
+  if (eu) {
     const acoes = elem('div', 'msg-acoes');
-    const del = elem('button', 'msg-acao perigo');
-    del.innerHTML = ic('trash', 16);
-    del.dataset.tip = msg.user_id === eu.id ? 'Apagar (Shift+clique apaga sem perguntar)' : 'Apagar mensagem (dono)';
-    del.onclick = e => apagarMensagem(msg, e.shiftKey);
-    acoes.appendChild(del);
+    const acao = (icone, dica, fn, classe = '') => {
+      const b = elem('button', 'msg-acao' + classe);
+      b.innerHTML = ic(icone, 16);
+      b.dataset.tip = dica;
+      b.onclick = fn;
+      acoes.appendChild(b);
+      return b;
+    };
+    const reagir = acao('smilePlus', 'Reagir', () => abrirReacoes(reagir, msg.id));
+    reagir.dataset.abre = 'popReacao';
+    acao('reply', 'Responder', () => responder(msg));
+    if (msg.user_id === eu.id && msg.texto) acao('pencil', 'Editar (↑ edita a última)', () => iniciarEdicao(msg.id));
+    if (msg.user_id === eu.id || souDono()) {
+      acao('trash', msg.user_id === eu.id ? 'Apagar (Shift+clique apaga sem perguntar)' : 'Apagar mensagem (dono)', e => apagarMensagem(msg, e.shiftKey), ' perigo');
+    }
     el.appendChild(acoes);
   }
   if (msg.texto) {
     const txt = elem('div', 'txt');
-    txt.appendChild(linkificar(msg.texto));
+    preencherTexto(txt, msg);
     corpo.appendChild(txt);
   }
   if (msg.anexo_url && anexoValido(msg.anexo_url)) corpo.appendChild(criarAnexoImg(msg));
@@ -3236,12 +3276,331 @@ function adicionarMensagem(msg) {
     // prévia dos 2 primeiros links (como no Discord)
     for (const url of linksDe(msg.texto).slice(0, 2)) adicionarPrevia(corpo, url);
   }
+  const reac = elem('div', 'reacoes-msg');
+  reac.dataset.reacoes = msg.id;
+  corpo.appendChild(reac);
   const av = criarAvatar(msg.user_id, p.apelido, p.cor);
   delete av.dataset.av; // avatar do chat não pisca quando a pessoa fala
   el.append(av, corpo);
   box.appendChild(el);
   if (colado || msg.user_id === eu?.id) box.scrollTop = box.scrollHeight;
 }
+
+/* =====================================================================
+   RESPONDER · EDITAR · REAGIR · MENCIONAR
+   Menções ficam salvas como <@id> (ou <@todos>) e aparecem como @apelido.
+   ===================================================================== */
+const cacheMsgs = new Map();    // id -> mensagem do canal aberto
+const reacoesMsg = new Map();   // id -> Map(emoji -> Set(userId))
+const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👀'];
+const RE_MENCAO = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|todos)>/g;
+let respondendo = null;
+const avisarV8 = () => toast('Falta atualizar o banco: rode o arquivo atualizacao-v8.sql no Supabase.', 7000);
+
+const idsMencionados = texto => [...new Set([...(texto || '').matchAll(RE_MENCAO)].map(m => m[1]).filter(x => x !== 'todos'))];
+const mencionaEu = texto => !!eu && !!texto && (texto.includes(`<@${eu.id}>`) || texto.includes('<@todos>'));
+const nomeMencao = id => (id === 'todos' ? 'todos' : perfis.get(id)?.apelido || 'alguém');
+// texto pra notificação, citação e edição: <@id> vira @apelido
+const textoPlano = texto => (texto || '').replace(RE_MENCAO, (_, id) => '@' + nomeMencao(id));
+
+// perfis dos autores, dos mencionados e das mensagens citadas (busca as citadas que não estão na tela)
+async function prepararMensagens(lista) {
+  const faltam = [...new Set(lista.map(m => m.responde_a).filter(id => id && !cacheMsgs.has(id) && !lista.some(x => x.id === id)))];
+  let citadas = [];
+  if (faltam.length) {
+    const { data } = await sb.from('mensagens').select(temAnexos ? 'id, user_id, texto, anexo_url' : 'id, user_id, texto').in('id', faltam);
+    citadas = data || [];
+    citadas.forEach(m => cacheMsgs.set(m.id, m));
+  }
+  await garantirPerfis([...lista, ...citadas].flatMap(m => [m.user_id, ...idsMencionados(m.texto)]));
+}
+
+function preencherTexto(txt, msg) {
+  txt.innerHTML = '';
+  let ult = 0;
+  for (const m of msg.texto.matchAll(RE_MENCAO)) {
+    if (m.index > ult) txt.appendChild(linkificar(msg.texto.slice(ult, m.index)));
+    txt.appendChild(elem('span', 'mencao' + (m[1] === 'todos' || m[1] === eu?.id ? ' eu' : ''), '@' + nomeMencao(m[1])));
+    ult = m.index + m[0].length;
+  }
+  if (ult < msg.texto.length) txt.appendChild(linkificar(msg.texto.slice(ult)));
+  if (msg.editada_em) {
+    const ed = elem('span', 'editada', '(editada)');
+    ed.title = 'Editada em ' + new Date(msg.editada_em).toLocaleString('pt-BR');
+    txt.appendChild(ed);
+  }
+}
+
+/* ---------- responder ---------- */
+function criarCitacao(id) {
+  const orig = cacheMsgs.get(id);
+  const c = elem('div', 'resposta' + (orig ? '' : ' apagada'));
+  c.dataset.resp = id;
+  if (!orig) { c.append(elem('span', '', 'Mensagem original apagada')); return c; }
+  const p = perfis.get(orig.user_id) || { apelido: '?', cor: '#555' };
+  const av = criarAvatar(orig.user_id, p.apelido, p.cor, 16);
+  delete av.dataset.av;
+  const trecho = orig.texto?.startsWith(MARCA_CALL) ? '' : textoPlano(orig.texto).replace(/\s+/g, ' ').trim();
+  c.append(av, elem('b', '', p.apelido), elem('span', '', trecho || (orig.anexo_url ? '📷 Imagem' : '…')));
+  c.title = 'Ir pra mensagem';
+  c.onclick = () => {
+    const alvo = $('mensagens').querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
+    if (!alvo) return toast('Essa mensagem é mais antiga do que as que estão carregadas.', 3000);
+    alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    alvo.classList.remove('piscar'); void alvo.offsetWidth; alvo.classList.add('piscar');
+  };
+  return c;
+}
+
+function responder(msg) {
+  if (!temV8) return avisarV8();
+  respondendo = msg;
+  $('respNome').textContent = perfis.get(msg.user_id)?.apelido || 'alguém';
+  $('respondendo').hidden = false;
+  $('inputChat').focus();
+}
+function cancelarResposta() {
+  respondendo = null;
+  $('respondendo').hidden = true;
+}
+$('respCancelar').onclick = () => { cancelarResposta(); $('inputChat').focus(); };
+
+/* ---------- editar ---------- */
+function iniciarEdicao(id) {
+  const msg = cacheMsgs.get(id);
+  const el = $('mensagens').querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
+  if (!msg || !el || msg.user_id !== eu?.id || el.querySelector('.edit-caixa')) return;
+  if (!temV8) return avisarV8();
+  const txt = el.querySelector('.txt');
+  if (!txt) return;
+  const caixa = elem('div', 'edit-caixa');
+  const ta = document.createElement('textarea');
+  ta.maxLength = 2000;
+  // menções viram @apelido pra editar (e voltam a ser <@id> ao salvar)
+  ta.value = msg.texto.replace(RE_MENCAO, (_, mid) => { const n = '@' + nomeMencao(mid); if (mid !== 'todos') mencoesDigitadas.set(n, mid); return n; });
+  const dica = elem('small');
+  const salvarB = elem('b', '', 'salvar'), cancelarB = elem('b', '', 'cancelar');
+  dica.append('Enter pra ', salvarB, ' · Esc pra ', cancelarB);
+  caixa.append(ta, dica);
+  txt.hidden = true;
+  txt.after(caixa);
+  const fechar = () => { caixa.remove(); txt.hidden = false; };
+  const salvar = async () => {
+    const novo = converterMencoes(ta.value.trim());
+    if (novo === msg.texto) return fechar();
+    if (!novo && !msg.anexo_url) return toast('A mensagem não pode ficar vazia. Pra tirar, use a lixeira.', 3500);
+    ta.disabled = true;
+    const quando = new Date().toISOString();
+    const { data, error } = await sb.from('mensagens').update({ texto: novo, editada_em: quando }).eq('id', id).select('id');
+    ta.disabled = false;
+    if (error || !data?.length) return error ? toast('Não deu pra editar: ' + error.message, 5000) : avisarV8();
+    fechar();
+    aplicarEdicao(id, novo, quando);
+    canalChat?.send({ type: 'broadcast', event: 'editou', payload: { id, texto: novo, editada_em: quando } });
+  };
+  salvarB.onclick = salvar;
+  cancelarB.onclick = fechar;
+  ta.onkeydown = e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); salvar(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(); $('inputChat').focus(); }
+  };
+  ta.style.height = Math.min(240, Math.max(40, txt.offsetHeight + 20)) + 'px';
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+function aplicarEdicao(id, texto, editadaEm) {
+  const msg = cacheMsgs.get(id);
+  if (!msg) return;
+  msg.texto = texto;
+  msg.editada_em = editadaEm;
+  const el = $('mensagens').querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
+  const txt = el?.querySelector('.txt');
+  if (txt) preencherTexto(txt, msg);
+  if (el) el.classList.toggle('mencionou', msg.user_id !== eu?.id && mencionaEu(texto));
+  document.querySelectorAll(`[data-resp="${CSS.escape(String(id))}"]`).forEach(c => c.replaceWith(criarCitacao(id)));
+}
+
+/* ---------- reações ---------- */
+async function carregarReacoes(ids) {
+  if (!temV8 || !ids.length) return;
+  const canalId = chatCanalId;
+  const { data, error } = await sb.from('reacoes').select('mensagem_id, user_id, emoji').in('mensagem_id', ids);
+  if (error || chatCanalId !== canalId) return;
+  await garantirPerfis(data.map(r => r.user_id));
+  for (const r of data) {
+    if (!reacoesMsg.has(r.mensagem_id)) reacoesMsg.set(r.mensagem_id, new Map());
+    const m = reacoesMsg.get(r.mensagem_id);
+    if (!m.has(r.emoji)) m.set(r.emoji, new Set());
+    m.get(r.emoji).add(r.user_id);
+  }
+  ids.forEach(renderReacoes);
+}
+
+function mudarReacaoLocal(id, emoji, userId, on) {
+  if (!cacheMsgs.has(id)) return;
+  if (!reacoesMsg.has(id)) reacoesMsg.set(id, new Map());
+  const m = reacoesMsg.get(id);
+  if (!m.has(emoji)) m.set(emoji, new Set());
+  if (on) m.get(emoji).add(userId); else m.get(emoji).delete(userId);
+  if (!m.get(emoji).size) m.delete(emoji);
+  garantirPerfis([userId]).then(() => renderReacoes(id));
+}
+
+function renderReacoes(id) {
+  const caixa = $('mensagens').querySelector(`[data-reacoes="${CSS.escape(String(id))}"]`);
+  if (!caixa) return;
+  caixa.innerHTML = '';
+  const m = reacoesMsg.get(id);
+  if (!m) return;
+  for (const emoji of EMOJIS) {
+    const quem = m.get(emoji);
+    if (!quem?.size) continue;
+    const b = elem('button', 'reacao' + (quem.has(eu?.id) ? ' minha' : ''));
+    b.append(elem('span', '', emoji), elem('span', '', String(quem.size)));
+    const nomes = [...quem].map(u => (u === eu?.id ? 'você' : perfis.get(u)?.apelido || 'alguém'));
+    b.title = nomes.join(', ') + ' reagiu com ' + emoji;
+    b.onclick = () => alternarReacao(id, emoji);
+    caixa.appendChild(b);
+  }
+}
+
+async function alternarReacao(id, emoji) {
+  if (!temV8) return avisarV8();
+  if (!eu || !comunidade) return;
+  const tem = !!reacoesMsg.get(id)?.get(emoji)?.has(eu.id);
+  mudarReacaoLocal(id, emoji, eu.id, !tem); // já mostra; desfaz se o banco recusar
+  const { error } = tem
+    ? await sb.from('reacoes').delete().match({ mensagem_id: id, user_id: eu.id, emoji })
+    : await sb.from('reacoes').insert({ mensagem_id: id, user_id: eu.id, emoji, sala_id: comunidade.id });
+  if (error && !/duplicate/i.test(error.message)) {
+    mudarReacaoLocal(id, emoji, eu.id, tem);
+    return /reacoes|relation/i.test(error.message) ? avisarV8() : toast('Não deu pra reagir: ' + error.message, 4000);
+  }
+  canalChat?.send({ type: 'broadcast', event: 'reagiu', payload: { id, emoji, user: eu.id, on: !tem } });
+}
+
+function abrirReacoes(ancora, id) {
+  const pop = $('popReacao');
+  if (!pop.hidden && pop.dataset.msg === String(id)) { pop.hidden = true; return; }
+  fecharFlutuantes();
+  pop.innerHTML = '';
+  pop.dataset.msg = id;
+  for (const emoji of EMOJIS) {
+    const b = elem('button', '', emoji);
+    b.title = 'Reagir com ' + emoji;
+    b.onclick = () => { pop.hidden = true; alternarReacao(id, emoji); };
+    pop.appendChild(b);
+  }
+  posicionar(pop, ancora);
+}
+
+/* ---------- mencionar (@) ---------- */
+const mencoesDigitadas = new Map(); // "@Apelido" -> id (o que foi escolhido na lista)
+const membrosPorCom = new Map();    // comunidade -> Promise<[ids]>
+let mencaoSel = 0, mencaoOpcoes = [];
+
+function membrosDaComunidade() {
+  const id = comunidade?.id;
+  if (!id) return Promise.resolve([]);
+  if (!membrosPorCom.has(id)) {
+    membrosPorCom.set(id, sb.from('salas_membros').select('user_id').eq('sala_id', id).then(async ({ data }) => {
+      const ids = (data || []).map(r => r.user_id);
+      await garantirPerfis(ids);
+      return ids;
+    }));
+  }
+  return membrosPorCom.get(id);
+}
+
+// troca os @Apelido escolhidos (e @todos) por <@id>
+function converterMencoes(texto) {
+  let t = texto;
+  const nomes = [...mencoesDigitadas.keys()].sort((a, b) => b.length - a.length);
+  for (const n of nomes) t = t.split(n).join(`<@${mencoesDigitadas.get(n)}>`);
+  t = t.replace(/(^|\s)@todos(?=$|[\s.,!?:;])/gi, '$1<@todos>');
+  mencoesDigitadas.clear();
+  return t;
+}
+
+function fecharMencoes() {
+  mencaoOpcoes = [];
+  $('mencoesBox').hidden = true;
+}
+
+async function atualizarMencoes() {
+  const input = $('inputChat');
+  const antes = input.value.slice(0, input.selectionStart);
+  const m = /(^|\s)@([^\s@]{0,24})$/.exec(antes);
+  if (!m || !comunidade) return fecharMencoes();
+  const q = m[2].toLowerCase();
+  const ids = await membrosDaComunidade();
+  const opcoes = ids.filter(id => id !== eu?.id)
+    .map(id => ({ id, ...perfis.get(id) }))
+    .filter(p => p.apelido && p.apelido.toLowerCase().includes(q))
+    .sort((a, b) => a.apelido.toLowerCase().indexOf(q) - b.apelido.toLowerCase().indexOf(q))
+    .slice(0, 6);
+  if ('todos'.startsWith(q)) opcoes.push({ id: 'todos', apelido: 'todos' });
+  if (!opcoes.length) return fecharMencoes();
+  mencaoOpcoes = opcoes;
+  mencaoSel = Math.min(mencaoSel, opcoes.length - 1);
+  const box = $('mencoesBox');
+  box.innerHTML = '';
+  box.appendChild(elem('div', 'mb-topo', 'Mencionar'));
+  opcoes.forEach((p, i) => {
+    const b = elem('button', 'mb-item' + (i === mencaoSel ? ' sel' : ''));
+    b.type = 'button';
+    if (p.id === 'todos') {
+      const t = elem('span', 'mb-todos'); t.innerHTML = ic('atSign', 14);
+      b.append(t, elem('span', '', '@todos'), elem('small', '', 'avisa todo mundo'));
+    } else {
+      const av = criarAvatar(p.id, p.apelido, p.cor, 24);
+      delete av.dataset.av;
+      b.append(av, elem('span', '', p.apelido));
+    }
+    b.onmousedown = e => { e.preventDefault(); escolherMencao(i); };
+    box.appendChild(b);
+  });
+  box.hidden = false;
+}
+
+function escolherMencao(i) {
+  const p = mencaoOpcoes[i];
+  if (!p) return;
+  const input = $('inputChat');
+  const pos = input.selectionStart;
+  const antes = input.value.slice(0, pos).replace(/@([^\s@]{0,24})$/, '');
+  const nome = '@' + p.apelido;
+  if (p.id !== 'todos') mencoesDigitadas.set(nome, p.id);
+  input.value = antes + nome + ' ' + input.value.slice(pos);
+  const c = (antes + nome + ' ').length;
+  input.setSelectionRange(c, c);
+  fecharMencoes();
+  input.focus();
+}
+
+$('inputChat').addEventListener('input', () => { mencaoSel = 0; atualizarMencoes(); });
+$('inputChat').addEventListener('blur', () => setTimeout(fecharMencoes, 150));
+$('inputChat').addEventListener('keydown', e => {
+  // navegação na lista de menções
+  if (mencaoOpcoes.length && !$('mencoesBox').hidden) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      mencaoSel = (mencaoSel + (e.key === 'ArrowDown' ? 1 : -1) + mencaoOpcoes.length) % mencaoOpcoes.length;
+      atualizarMencoes();
+      return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); escolherMencao(mencaoSel); return; }
+    if (e.key === 'Escape') { e.preventDefault(); fecharMencoes(); return; }
+  }
+  // Esc cancela a resposta · ↑ com o campo vazio edita a última mensagem minha
+  if (e.key === 'Escape' && respondendo) { e.preventDefault(); cancelarResposta(); return; }
+  if (e.key === 'ArrowUp' && !$('inputChat').value && !resultadosAbertos.resMusica) {
+    const minhas = [...cacheMsgs.values()].filter(m => m.user_id === eu?.id && m.texto && !m.texto.startsWith(MARCA_CALL));
+    const ultima = minhas.sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em))[0];
+    if (ultima) { e.preventDefault(); iniciarEdicao(ultima.id); }
+  }
+}, true);
 
 $('formChat').onsubmit = async e => {
   e.preventDefault();
@@ -3265,10 +3624,16 @@ $('formChat').onsubmit = async e => {
     if (video) { fecharResultados('resMusica'); return adicionarMusica(video, null, { telao }); }
     return mostrarResultados('resMusica', q, { telao });
   }
-  if (anexoPendente) return enviarComImagem(texto);
+  if (anexoPendente) return enviarComImagem(converterMencoes(texto));
   input.value = '';
-  const { error } = await sb.from('mensagens').insert({ sala_id: comunidade.id, canal_id: chatCanalId, user_id: eu.id, texto });
-  if (error) { toast('Mensagem não enviada: ' + error.message); input.value = texto; }
+  const resp = respondendo;
+  cancelarResposta();
+  fecharMencoes();
+  const final = converterMencoes(texto);
+  const linha = { sala_id: comunidade.id, canal_id: chatCanalId, user_id: eu.id, texto: final };
+  if (resp && temV8) linha.responde_a = resp.id;
+  const { error } = await sb.from('mensagens').insert(linha);
+  if (error) { toast('Mensagem não enviada: ' + error.message); input.value = texto; if (resp) responder(resp); }
 };
 
 function adicionarRegistroCall(msg) {
@@ -3317,6 +3682,10 @@ async function apagarMensagem(msg, semPerguntar = false) {
 }
 
 function removerMensagemDaTela(id) {
+  cacheMsgs.delete(id);
+  reacoesMsg.delete(id);
+  document.querySelectorAll(`[data-resp="${CSS.escape(String(id))}"]`).forEach(c => c.replaceWith(criarCitacao(id)));
+  if (respondendo?.id === id) cancelarResposta();
   const box = $('mensagens');
   const el = box.querySelector(`[data-msg="${CSS.escape(String(id))}"]`);
   if (!el) return;
@@ -3529,11 +3898,13 @@ async function enviarComImagem(texto) {
     const url = sb.storage.from('anexos').getPublicUrl(caminho).data.publicUrl;
     const { error: e2 } = await sb.from('mensagens').insert({
       sala_id: salaId, canal_id: canalId, user_id: eu.id, texto,
+      ...(respondendo && temV8 ? { responde_a: respondendo.id } : {}),
       anexo_url: url, anexo_nome: (a.arquivo.name || 'imagem').slice(0, 120), anexo_tipo: a.arquivo.type,
       anexo_tamanho: a.arquivo.size, anexo_largura: a.largura, anexo_altura: a.altura,
     });
     if (e2) { sb.storage.from('anexos').remove([caminho]); throw e2; }
     if (anexoPendente === a) tirarAnexo();
+    cancelarResposta();
     if ($('inputChat').value.trim() === texto) $('inputChat').value = '';
     toast('Imagem enviada!', 1500);
   } catch (e) {

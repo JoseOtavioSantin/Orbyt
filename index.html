@@ -233,6 +233,12 @@
           <header class="chat-topo"><i data-ic="chat" data-tam="16"></i><span id="chatTitulo">Chat</span></header>
           <div id="mensagens" class="mensagens"></div>
           <div class="res-musica" id="resMusica" hidden></div>
+          <div class="mencoes-box" id="mencoesBox" hidden></div>
+          <div class="respondendo" id="respondendo" hidden>
+            <i data-ic="reply" data-tam="14"></i>
+            <span>Respondendo a <b id="respNome"></b></span>
+            <button type="button" class="icone-btn" id="respCancelar" title="Cancelar resposta (Esc)"><i data-ic="x" data-tam="14"></i></button>
+          </div>
           <div class="anexo-pendente" id="anexoPendente" hidden>
             <div class="ap-thumb" id="apThumb"></div>
             <div class="ap-info"><b id="apNome"></b><span id="apTam"></span></div>
@@ -241,7 +247,7 @@
           <form id="formChat" class="form-chat">
             <button type="button" class="btn-anexar" id="btnAnexar" data-tip="Enviar imagem (até 35 MB)"><i data-ic="imagePlus" data-tam="20"></i></button>
             <input type="file" id="inputAnexo" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" hidden>
-            <input id="inputChat" placeholder="Mensagem… (/m música · /v vídeo no telão da call)" maxlength="2000" autocomplete="off">
+            <input id="inputChat" placeholder="Mensagem… (@ menciona · /m música · /v vídeo no telão)" maxlength="2000" autocomplete="off">
             <button class="btn-enviar" title="Enviar"><i data-ic="send" data-tam="18"></i></button>
           </form>
         </div>
@@ -300,6 +306,9 @@
     <button class="menu-item perigo" id="pcSair"><span>Sair da conta</span><i data-ic="logout" data-tam="16"></i></button>
   </div>
 </div>
+
+<!-- Escolher reação -->
+<div id="popReacao" class="pop-reacao" hidden></div>
 
 <!-- Configurações (tela inteira) -->
 <div id="config" class="config" hidden role="dialog" aria-label="Configurações">
@@ -402,6 +411,9 @@
             <div><span>Música na call pelo chat</span><kbd>/m nome da música</kbd></div>
             <div><span>Vídeo no telão da call (todo mundo assiste junto)</span><kbd>/v nome do vídeo</kbd></div>
             <div><span>Colar imagem no chat</span><span><kbd>Ctrl</kbd><kbd>V</kbd></span></div>
+            <div><span>Mencionar alguém (ou @todos)</span><kbd>@</kbd></div>
+            <div><span>Editar sua última mensagem</span><span><kbd>↑</kbd> com o campo vazio</span></div>
+            <div><span>Cancelar resposta ou edição</span><kbd>Esc</kbd></div>
             <div><span>Apagar mensagem sem perguntar</span><span><kbd>Shift</kbd> + clique na lixeira</span></div>
             <div><span>Recarregar o Orbyt</span><kbd>F5</kbd></div>
             <div><span>Fechar esta tela</span><kbd>Esc</kbd></div>
