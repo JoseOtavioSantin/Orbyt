@@ -1787,6 +1787,9 @@ function renderMusica() {
   painel.hidden = !vozId;
   if (!vozId) return;
   painel.classList.toggle('recolhido', musicaRecolhida);
+  const telao = !!(musica.telao && musica.fila.length);
+  $('pmTitulo').innerHTML = ic(telao ? 'monitor' : 'music', 14) + (telao ? ' Telão' : ' Música');
+  $('pmTitulo').classList.toggle('telao', telao);
   $('pmRecolher').innerHTML = ic(musicaRecolhida ? 'chevronUp' : 'chevronDown', 16);
   $('pmRecolher').dataset.tip = musicaRecolhida ? 'Mostrar player' : 'Recolher';
   const item = musica.fila[0];
@@ -1825,7 +1828,7 @@ function renderControlesMusica() {
   const t = document.querySelector('#telas .tile.yt');
   if (t) {
     const b = t.querySelector('[data-a="play"]');
-    b.innerHTML = ic(musica.tocando ? 'pause' : 'play', 16);
+    b.innerHTML = ic(musica.tocando ? 'pause' : 'play', 18);
     b.title = musica.tocando ? 'Pausar pra todo mundo' : 'Tocar pra todo mundo';
   }
 }
@@ -1838,6 +1841,17 @@ $('pmPular').onclick = () => {
   if (!musica.fila.length) return;
   publicarMusica({ fila: musica.fila.slice(1), pos: 0, tocando: musica.fila.length > 1 });
 };
+// avança ou volta alguns segundos pra todo mundo
+function saltarMusica(seg) {
+  if (!musica.fila.length) return;
+  const dur = ytPlayer?.getDuration?.() || 0;
+  let p = posMusica() + seg;
+  p = Math.max(0, dur ? Math.min(dur - 1, p) : p);
+  publicarMusica({ pos: p });
+}
+$('pmVoltar').onclick = () => saltarMusica(-10);
+$('pmAvancar').onclick = () => saltarMusica(10);
+
 $('pmTelao').onclick = () => {
   if (!musica.fila.length) return;
   publicarMusica({ telao: !musica.telao });
@@ -1983,6 +1997,13 @@ setInterval(() => {
   $('pmTempo').textContent = fmtTempo(atual);
   $('pmDuracao').textContent = fmtTempo(dur);
   if (!arrastandoBarra) { $('pmBarra').value = dur ? Math.round((atual / dur) * 1000) : 0; pintarRange($('pmBarra')); }
+  const t = document.querySelector('#telas .tile.yt');
+  if (t) {
+    t.querySelector('[data-a="tempo"]').textContent = fmtTempo(atual);
+    t.querySelector('[data-a="dur"]').textContent = fmtTempo(dur);
+    const r = t.querySelector('[data-a="barra"]');
+    if (!arrastandoBarra) { r.value = dur ? Math.round((atual / dur) * 1000) : 0; pintarRange(r); }
+  }
   const estado = ytPlayer.getPlayerState?.();
   if (musica.tocando && estado === 1 && Math.abs(atual - posMusica()) > 3) ytPlayer.seekTo(posMusica(), true);
   if (musica.tocando && (estado === 2 || estado === 5) && ytCarregado === musica.fila[0].id) ytPlayer.playVideo();
@@ -2771,12 +2792,36 @@ function criarTileYT() {
     acoes.appendChild(b);
     return b;
   };
-  botao('play', 'play', 'Tocar / pausar pra todo mundo', () => $('pmPlay').click());
-  botao('pular', 'skipForward', 'Pular pro próximo', () => $('pmPular').click());
   botao('foco', 'expand', 'Destacar', () => { focoId = focoId === 'yt' ? null : 'yt'; renderPalco(); });
-  botao('full', 'fullscreen', 'Tela cheia', () => el.requestFullscreen?.());
+  botao('full', 'fullscreen', 'Tela cheia', () => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen?.()));
   botao('fechar', 'x', 'Tirar do telão', () => publicarMusica({ telao: false }));
-  el.append(alvo, tampa, rot, acoes);
+
+  // barra de baixo: voltar · tocar/pausar · avançar · tempo · barra · duração · pular
+  const barra = elem('div', 'yt-barra');
+  const bt = (classe, a, icone, titulo, acao) => {
+    const b = elem('button', classe);
+    b.dataset.a = a; b.title = titulo; b.innerHTML = ic(icone, a === 'play' ? 18 : 16); b.onclick = acao;
+    return b;
+  };
+  const range = document.createElement('input');
+  range.type = 'range'; range.min = 0; range.max = 1000; range.value = 0;
+  range.dataset.a = 'barra';
+  range.oninput = () => { arrastandoBarra = true; pintarRange(range); };
+  range.onchange = () => {
+    arrastandoBarra = false;
+    const dur = ytPlayer?.getDuration?.() || 0;
+    if (dur) publicarMusica({ pos: (range.value / 1000) * dur });
+  };
+  const tempo = elem('span', '', '0:00'); tempo.dataset.a = 'tempo';
+  const dur = elem('span', '', '0:00'); dur.dataset.a = 'dur';
+  barra.append(
+    bt('', 'voltar', 'rotateCcw', 'Voltar 10 s (pra todo mundo)', () => saltarMusica(-10)),
+    bt('play', 'play', 'play', 'Tocar / pausar pra todo mundo', () => $('pmPlay').click()),
+    bt('', 'avancar', 'rotateCw', 'Avançar 10 s (pra todo mundo)', () => saltarMusica(10)),
+    tempo, range, dur,
+    bt('', 'pular', 'skipForward', 'Pular pro próximo', () => $('pmPular').click()),
+  );
+  el.append(alvo, tampa, rot, acoes, barra);
   return el;
 }
 

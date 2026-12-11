@@ -304,7 +304,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .pm-titulo-sec { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #c39bff; }
 .pm-fila-qtd { flex: 1; font-size: 11px; color: var(--sub); }
 .pm-recolher { width: 26px; height: 26px; }
-.painel-musica.recolhido .pm-player, .painel-musica.recolhido .pm-fila, .painel-musica.recolhido .pm-add, .painel-musica.recolhido .pm-progresso { display: none !important; }
+.painel-musica.recolhido .pm-player, .painel-musica.recolhido .pm-fila, .painel-musica.recolhido .pm-add { display: none !important; }
 .pm-corpo { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .pm-player { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #000; }
 .pm-player[hidden] { display: none; }
@@ -314,7 +314,28 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .pm-nome { font-size: 13px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pm-sub { font-size: 11.5px; color: var(--sub); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-progresso { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--sub); font-variant-numeric: tabular-nums; }
-.pm-progresso input { flex: 1; }
+.pm-progresso input { flex: 1; min-width: 0; }
+.pm-salto {
+  width: 24px; height: 24px; border-radius: 50%; border: 0; background: none; color: var(--sub); cursor: pointer;
+  display: grid; place-items: center; flex-shrink: 0; padding: 0;
+}
+.pm-salto:hover { background: var(--elev2); color: var(--txt); }
+.pm-titulo-sec.telao { color: #ff6b6b; }
+/* barra de controles do telão (aparece ao passar o mouse) */
+.tile.yt .rotulo { top: 10px; bottom: auto; }
+.yt-barra {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 26px 14px 12px;
+  background: linear-gradient(transparent, #000000d0); opacity: 0; transition: opacity .15s; font-size: 12.5px; color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.tile.yt:hover .yt-barra, .tile.yt:focus-within .yt-barra, .tile.yt:fullscreen .yt-barra:hover { opacity: 1; }
+.yt-barra button {
+  width: 34px; height: 34px; border-radius: 50%; border: 0; background: #ffffff1f; color: #fff; cursor: pointer;
+  display: grid; place-items: center; flex-shrink: 0;
+}
+.yt-barra button:hover { background: #ffffff38; }
+.yt-barra button.play { width: 40px; height: 40px; background: #fff; color: #000; }
+.yt-barra input { flex: 1; min-width: 0; }
 .pm-controles { display: flex; align-items: center; gap: 6px; }
 .pm-btn {
   width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--elev2); color: var(--txt); cursor: pointer;

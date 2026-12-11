@@ -130,7 +130,7 @@
     <!-- música na call (YouTube sincronizado: cada um toca no próprio PC) -->
     <div id="painelMusica" class="painel-musica" hidden>
       <div class="pm-topo">
-        <span class="pm-titulo-sec"><i data-ic="music" data-tam="14"></i> Música</span>
+        <span class="pm-titulo-sec" id="pmTitulo"><i data-ic="music" data-tam="14"></i> Música</span>
         <span class="pm-fila-qtd" id="pmQtd"></span>
         <button class="icone-btn pm-recolher" id="pmRecolher" data-tip="Recolher"><i data-ic="chevronDown" data-tam="16"></i></button>
       </div>
@@ -144,9 +144,11 @@
           <div class="pm-sub" id="pmSub"></div>
         </div>
         <div class="pm-progresso" id="pmProgresso" hidden>
+          <button class="pm-salto" id="pmVoltar" data-tip="Voltar 10 s (pra todo mundo)"><i data-ic="rotateCcw" data-tam="13"></i></button>
           <span id="pmTempo">0:00</span>
           <input type="range" id="pmBarra" min="0" max="1000" value="0">
           <span id="pmDuracao">0:00</span>
+          <button class="pm-salto" id="pmAvancar" data-tip="Avançar 10 s (pra todo mundo)"><i data-ic="rotateCw" data-tam="13"></i></button>
         </div>
         <div class="pm-controles" id="pmControles" hidden>
           <button class="pm-btn" id="pmPlay" data-tip="Tocar / pausar pra todo mundo"></button>
